@@ -18,8 +18,7 @@ const parsePostgresArray = (str) => {
 };
 
 export default function KitCard({ product, categorySlug }) {
-  const { user, isLoggedIn, login } = useAuth();
-  const { dispatch } = useCart();
+  const { dispatch, addToCart } = useCart();
   const navigate = useNavigate();
 
   // --- Card States ---
@@ -47,29 +46,19 @@ export default function KitCard({ product, categorySlug }) {
   // Define navigation link
   const detailLink = `/${categorySlug}/${product.id}`;
 
-  const triggerAddToCart = async (userId) => {
+  const triggerAddToCart = async () => {
     setIsAdding(true);
     try {
       const isEngineeringKit = categorySlug === "engineering-kit";
-      const cartItem = {
-        userId: userId || user?.id || user?.user_id,
-        ...(isEngineeringKit ? { engineeringKitId: product.id } : { projectId: product.id }),
-        quantity: 1,
-        price: product.price,
-      };
-
-      const response = await api.post("/api/cart/add", cartItem, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-      });
-
-      if (response.status === 200 || response.status === 201) {
-        dispatch({ type: "ADD_TO_CART", payload: product });
-        setIsAdded(true);
-        setTimeout(() => setIsAdded(false), 2000);
-      }
+      await addToCart(
+        product,
+        1,
+        isEngineeringKit ? "engineering_kit" : "project"
+      );
+      setIsAdded(true);
+      setTimeout(() => setIsAdded(false), 2000);
     } catch (error) {
       console.error("Error adding to cart:", error);
-      alert("❌ Failed to add item to cart.");
     } finally {
       setIsAdding(false);
     }
@@ -94,7 +83,13 @@ export default function KitCard({ product, categorySlug }) {
       setShowOtpModal(true);
       return;
     }
-    navigate("/checkout", { state: { buyNowProduct: product, quantity: 1, itemType: categorySlug === "engineering-kit" ? "engineering_kit" : "project" } });
+    navigate("/checkout", {
+      state: {
+        buyNowProduct: product,
+        quantity: 1,
+        itemType: categorySlug === "engineering-kit" ? "engineering_kit" : "project",
+      },
+    });
   };
 
   // OTP Login APIs
@@ -117,8 +112,7 @@ export default function KitCard({ product, categorySlug }) {
     setAuthLoading(true);
     try {
       const response = await api.post("/api/auth/verify-otp", { phoneNumber, otp });
-      if (response.data.success) {
-        // Save to login context
+      if (response.data.success || response.data.token) {
         login(response.data.user, response.data.token);
         setShowOtpModal(false);
         setOtpSent(false);
@@ -126,11 +120,16 @@ export default function KitCard({ product, categorySlug }) {
         setPhoneNumber("");
         setOtp("");
 
-        // Execute pending action
         if (pendingAction === "cart") {
           triggerAddToCart(response.data.user.id);
         } else if (pendingAction === "buyNow") {
-          navigate("/checkout", { state: { buyNowProduct: product, quantity: 1, itemType: categorySlug === "engineering-kit" ? "engineering_kit" : "project" } });
+          navigate("/checkout", {
+            state: {
+              buyNowProduct: product,
+              quantity: 1,
+              itemType: categorySlug === "engineering-kit" ? "engineering_kit" : "project",
+            },
+          });
         }
       } else {
         alert("❌ Invalid OTP. Please check and try again.");
@@ -148,14 +147,18 @@ export default function KitCard({ product, categorySlug }) {
       <div className="group relative flex flex-col bg-white border border-gray-100 hover:border-gray-200 rounded-lg shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden h-full">
         {/* Clickable Card Content area */}
         <Link to={detailLink} className="flex flex-col h-full cursor-pointer">
-          <div className="aspect-video bg-gray-50 flex items-center justify-center p-4 border-b border-gray-100 overflow-hidden relative">
+          <div className="w-full aspect-[16/10] bg-gray-100/60 flex items-center justify-center border-b border-gray-100 overflow-hidden relative">
             <img
               src={product.image || "https://images.unsplash.com/photo-1518770660439-4636190af475?w=500"}
               alt={product.title}
-              className="max-h-48 max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
+              onError={(e) => {
+                e.target.onerror = null;
+                e.target.src = "https://images.unsplash.com/photo-1518770660439-4636190af475?w=500";
+              }}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             />
             {product.difficulty && (
-              <span className="absolute top-2.5 right-2.5 bg-gray-800 text-white text-[10px] px-2 py-0.5 rounded font-medium">
+              <span className="absolute top-2.5 right-2.5 bg-gray-900/90 text-white text-[10px] px-2 py-0.5 rounded font-extrabold shadow-sm backdrop-blur-sm">
                 {product.difficulty}
               </span>
             )}
@@ -208,8 +211,8 @@ export default function KitCard({ product, categorySlug }) {
             onClick={handleAddToCart}
             disabled={isAdding}
             className={`flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-bold rounded shadow-sm border border-[#003e8b] cursor-pointer transition-all duration-300 ${isAdded
-                ? "bg-green-600 border-green-600 text-white"
-                : "bg-white text-[#003e8b] hover:bg-gray-50"
+              ? "bg-green-600 border-green-600 text-white"
+              : "bg-white text-[#003e8b] hover:bg-gray-50"
               }`}
           >
             {isAdding ? (

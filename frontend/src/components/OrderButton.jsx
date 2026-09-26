@@ -228,7 +228,10 @@ export function OrderButton({
     setIsPopupOpen(false);
     // Fetch fresh profile data to get updated address fields
     try {
-      const res = await api.get(`/api/auth/profile`);
+      const token = localStorage.getItem("token");
+      const res = await api.get(`/api/auth/profile`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       setUserProfile(res.data);
       console.log('✅ Profile refreshed:', res.data);
     } catch (err) {

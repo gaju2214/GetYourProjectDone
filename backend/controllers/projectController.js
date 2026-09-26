@@ -567,21 +567,54 @@ exports.deleteSubcategory = async (req, res) => {
     res.status(500).json({ message: "Server error" });
   }
 };
+// Helper to normalize category slugs and aliases
+const getMatchingCategorySlugs = (slug) => {
+  const searchSlugs = [slug];
+  if (slug.endsWith('s')) {
+    searchSlugs.push(slug.slice(0, -1));
+  } else {
+    searchSlugs.push(slug + 's');
+  }
+
+  if (slug.includes('diy')) {
+    searchSlugs.push('diy-kits', 'diy-kit', 'diy-project-kits', 'diy-project-kit', 'diy-projects', 'diy-project');
+  }
+
+  if (slug.includes('engineering')) {
+    searchSlugs.push('engineering-kits', 'engineering-kit', 'engineering-projects', 'engineering-project');
+  }
+
+  if (slug.includes('component')) {
+    searchSlugs.push('components', 'component', 'electronic-components', 'hardware-components');
+  }
+
+  return [...new Set(searchSlugs)];
+};
+
 // ==================== GET PROJECTS BY CATEGORY SLUG ====================
 exports.getProjectsByCategorySlug = async (req, res) => {
   const { slug } = req.params;
+  const { Op } = require('sequelize');
+
   try {
-    const category = await Category.findOne({ where: { slug } });
-    if (!category) {
+    const searchSlugs = getMatchingCategorySlugs(slug);
+
+    const categories = await Category.findAll({
+      where: { slug: { [Op.in]: searchSlugs } }
+    });
+
+    if (!categories || categories.length === 0) {
       return res.status(404).json({ error: "Category not found" });
     }
+
+    const categoryIds = categories.map(c => c.id);
 
     const projects = await Project.findAll({
       include: [
         {
           model: Subcategory,
           as: "subcategory",
-          where: { categoryId: category.id },
+          where: { categoryId: { [Op.in]: categoryIds } },
           include: [{ model: Category, as: "category" }]
         }
       ]

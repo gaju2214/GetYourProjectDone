@@ -8,7 +8,10 @@ const bcrypt = require("bcrypt");
 const authenticateUser = require("../middleware/auth"); // Import your middleware
 
 // Regular auth routes (public - no auth required)
-router.post("/register", authController.register);
+router.post("/register", authController.completeRegistration);
+router.post("/register-send-otp", authController.sendEmailOtpForRegistration);
+router.post("/register-complete", authController.completeRegistration);
+router.post("/resend-email-otp", authController.sendEmailOtpForRegistration);
 router.post("/login", authController.login);
 // Phone-first helpers
 router.post("/check-user", authController.checkUser);
@@ -20,6 +23,31 @@ router.post("/verify-otp", authController.verifyOtp);
 
 // Password update route (requires authentication)
 router.post("/update-password", authenticateUser, authController.updatePassword);
+
+// OTP-based Password Update & Forgot Password routes
+router.post("/send-password-otp", async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.split(' ')[1];
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      req.user = decoded;
+    } catch (e) {}
+  }
+  return authController.sendPasswordOtp(req, res);
+});
+
+router.post("/verify-and-update-password", async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.split(' ')[1];
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      req.user = decoded;
+    } catch (e) {}
+  }
+  return authController.verifyAndUpdatePassword(req, res);
+});
 
 // Test SMS endpoint (for debugging)
 router.post("/test-sms", async (req, res) => {
@@ -192,9 +220,7 @@ router.get(
 );
 
 router.get("/profile", authenticateUser, async (req, res) => {
-  // console.log("📩 Profile route hit");
   try {
-    // req.user is available from the middleware
     const user = await User.findOne({ where: { id: req.user.userId } });
 
     if (!user) {
@@ -204,6 +230,7 @@ router.get("/profile", authenticateUser, async (req, res) => {
     res.json({
       id: user.id,
       email: user.email,
+      email_verified: user.email_verified,
       name: user.name,
       lastname: user.lastname,
       phoneNumber: user.phoneNumber,
@@ -211,17 +238,25 @@ router.get("/profile", authenticateUser, async (req, res) => {
       gender: user.gender,  
       avatar: user.avatar,
       provider: user.provider,
-      address: user.address,
-      city: user.city,
-      pincode: user.pincode,
-      state: user.state,
+      addressLine1: user.addressLine1 || "",
+      addressLine2: user.addressLine2 || "",
+      district: user.district || "",
+      address: user.address || "",
+      city: user.city || "",
+      pincode: user.pincode || "",
+      state: user.state || "",
       country: user.country || "India",
+      primaryAddress: user.primaryAddress || user.address,
+      addresses: user.addresses || [],
+      wishlist: user.wishlist || [],
+      hasPassword: Boolean(user.password && user.password.trim() !== ""),
     });
   } catch (error) {
     console.error("Get profile error:", error);
     res.status(500).json({ error: "Failed to fetch profile" });
   }
 });
+
 // Update profile
 router.put("/profile", authenticateUser, async (req, res) => {
   try {
@@ -232,10 +267,14 @@ router.put("/profile", authenticateUser, async (req, res) => {
     }
 
     const {
+      email,
       phoneNumber,
       password,
       name,
       lastname,
+      addressLine1,
+      addressLine2,
+      district,
       address,
       city,
       pincode,
@@ -243,18 +282,41 @@ router.put("/profile", authenticateUser, async (req, res) => {
       country,
       dob,
       gender,
+      primaryAddress,
+      addresses,
+      wishlist,
     } = req.body;
 
-    if (phoneNumber) user.phoneNumber = phoneNumber;
-    if (address) user.address = address;
-    if (city) user.city = city;
-    if (pincode) user.pincode = pincode;
-    if (state) user.state = state;
-    if (country) user.country = country;
-    if (name) user.name = name;
-    if (lastname) user.lastname = lastname;
-    if (dob) user.dob = dob;
-    if (gender) user.gender = gender;
+    if (email !== undefined) user.email = email;
+    if (phoneNumber !== undefined) user.phoneNumber = phoneNumber;
+    if (addressLine1 !== undefined) user.addressLine1 = addressLine1;
+    if (addressLine2 !== undefined) user.addressLine2 = addressLine2;
+    if (district !== undefined) user.district = district;
+    if (city !== undefined) user.city = city;
+    if (pincode !== undefined) user.pincode = pincode;
+    if (state !== undefined) user.state = state;
+    if (country !== undefined) user.country = country;
+    if (name !== undefined) user.name = name;
+    if (lastname !== undefined) user.lastname = lastname;
+    if (dob !== undefined) user.dob = dob;
+    if (gender !== undefined) user.gender = gender;
+    if (primaryAddress !== undefined) user.primaryAddress = primaryAddress;
+    if (addresses !== undefined) user.addresses = addresses;
+    if (wishlist !== undefined) user.wishlist = wishlist;
+
+    // Format full address if addressLine1 or components are provided
+    if (address !== undefined) {
+      user.address = address;
+    } else if (addressLine1 || user.addressLine1) {
+      const a1 = addressLine1 !== undefined ? addressLine1 : user.addressLine1 || "";
+      const a2 = addressLine2 !== undefined ? addressLine2 : user.addressLine2 || "";
+      const c = city !== undefined ? city : user.city || "";
+      const d = district !== undefined ? district : user.district || "";
+      const s = state !== undefined ? state : user.state || "";
+      const p = pincode !== undefined ? pincode : user.pincode || "";
+      const cntry = country !== undefined ? country : user.country || "India";
+      user.address = [a1, a2, c, d, s ? `${s}${p ? ` - ${p}` : ''}` : p, cntry].filter(Boolean).join(", ");
+    }
 
     if (password) {
       const salt = await bcrypt.genSalt(10);
@@ -268,6 +330,7 @@ router.put("/profile", authenticateUser, async (req, res) => {
       user: {
         id: user.id,
         email: user.email,
+        email_verified: user.email_verified,
         name: user.name,
         lastname: user.lastname,
         phoneNumber: user.phoneNumber,
@@ -275,11 +338,18 @@ router.put("/profile", authenticateUser, async (req, res) => {
         gender: user.gender,
         avatar: user.avatar,
         provider: user.provider,
+        addressLine1: user.addressLine1,
+        addressLine2: user.addressLine2,
+        district: user.district,
         address: user.address,
         city: user.city,
         pincode: user.pincode,
         state: user.state,
         country: user.country,
+        primaryAddress: user.primaryAddress || user.address,
+        addresses: user.addresses || [],
+        wishlist: user.wishlist || [],
+        hasPassword: Boolean(user.password && user.password.trim() !== ""),
       },
     });
   } catch (error) {
@@ -288,17 +358,98 @@ router.put("/profile", authenticateUser, async (req, res) => {
   }
 });
 
+// Wishlist toggle endpoint
+router.post("/wishlist/toggle", authenticateUser, async (req, res) => {
+  try {
+    const user = await User.findOne({ where: { id: req.user.userId } });
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const item = req.body;
+    let wishlist = Array.isArray(user.wishlist) ? [...user.wishlist] : [];
+    const existsIndex = wishlist.findIndex(
+      (w) => String(w.id) === String(item.id) && (w.itemType || "project") === (item.itemType || "project")
+    );
+
+    if (existsIndex > -1) {
+      wishlist.splice(existsIndex, 1);
+    } else {
+      wishlist.push(item);
+    }
+
+    user.wishlist = wishlist;
+    await user.save();
+    res.json({ success: true, wishlist: user.wishlist });
+  } catch (err) {
+    console.error("Wishlist error:", err);
+    res.status(500).json({ error: "Failed to update wishlist" });
+  }
+});
+
+// Multiple Tagged Address management endpoints
+router.post("/addresses", authenticateUser, async (req, res) => {
+  try {
+    const user = await User.findOne({ where: { id: req.user.userId } });
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const newAddress = {
+      id: `addr_${Date.now()}`,
+      tag: req.body.tag || "Home",
+      name: req.body.name || `${user.name} ${user.lastname || ""}`.trim(),
+      phoneNumber: req.body.phoneNumber || user.phoneNumber,
+      address: req.body.address,
+      city: req.body.city,
+      pincode: req.body.pincode,
+      state: req.body.state,
+      country: req.body.country || "India",
+      isPrimary: Boolean(req.body.isPrimary),
+    };
+
+    let addresses = Array.isArray(user.addresses) ? [...user.addresses] : [];
+    if (newAddress.isPrimary) {
+      addresses = addresses.map((a) => ({ ...a, isPrimary: false }));
+      user.address = newAddress.address;
+      user.city = newAddress.city;
+      user.pincode = newAddress.pincode;
+      user.state = newAddress.state;
+      user.country = newAddress.country;
+      user.primaryAddress = newAddress.address;
+    }
+    addresses.push(newAddress);
+    user.addresses = addresses;
+    await user.save();
+
+    res.json({ success: true, addresses: user.addresses });
+  } catch (err) {
+    console.error("Address add error:", err);
+    res.status(500).json({ error: "Failed to save address" });
+  }
+});
+
 
 router.post("/logout", (req, res) => {
   try {
-    req.logout(() => {
-      req.session?.destroy?.();
-      res.clearCookie("token");
-      res.status(200).json({ message: "Logout successful" });
-    });
+    if (typeof req.logout === "function") {
+      try {
+        req.logout((err) => {
+          if (err) console.error("req.logout error:", err);
+        });
+      } catch (e) {
+        // Fallback for sync logout
+      }
+    }
+    if (req.session) {
+      try {
+        req.session.destroy((err) => {
+          if (err) console.error("session destroy error:", err);
+        });
+      } catch (e) {}
+    }
+    res.clearCookie("token", { path: "/" });
+    res.clearCookie("connect.sid", { path: "/" });
+    return res.status(200).json({ success: true, message: "Logout successful" });
   } catch (error) {
     console.error("Error during logout:", error);
-    res.status(500).json({ message: "Logout failed" });
+    return res.status(200).json({ success: true, message: "Logout completed" });
   }
 });
 

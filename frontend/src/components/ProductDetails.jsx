@@ -22,15 +22,19 @@ import {
   Headphones,
   FileText,
   X,
+  Zap,
+  Check,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 
 export default function ProductDetailPage() {
   const { id } = useParams();
-  const { dispatch } = useCart();
+  const { dispatch, addToCart } = useCart();
 
   const [quantity, setQuantity] = useState(1);
+  const [isAdding, setIsAdding] = useState(false);
+  const [isAdded, setIsAdded] = useState(false);
   const [product, setProduct] = useState(null);
 
   const { user: authUser, isLoggedIn, login } = useAuth();
@@ -55,6 +59,7 @@ export default function ProductDetailPage() {
   const [cartPhoneNumber, setCartPhoneNumber] = useState("");
   const [cartName, setCartName] = useState("");
   const [otpSent, setOtpSent] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
 
   // Handle initial form submission (send OTP)
   const handleFormSubmit = async (e) => {
@@ -364,40 +369,24 @@ export default function ProductDetailPage() {
         otp: cartOtp,
       });
 
-      localStorage.setItem("token", res.data.token);
-      localStorage.setItem("user", JSON.stringify(res.data.user));
+      login(res.data.user, res.data.token);
+      setShowOtpModal(false);
+      setCartName("");
+      setCartPhoneNumber("");
+      setCartOtp("");
+      setOtpSent(false);
 
-      // Update global auth context so other components reflect login immediately
-      try {
-        login && login(res.data.user, res.data.token);
-      } catch (err) {
-        console.warn('Failed to update AuthContext after OTP verify', err);
-      }
-
-      // Now add to cart
-      const cartItem = {
-        userId: res.data.user.id,
-        projectId: product.id,
-        quantity: 1,
-      };
-
-      const token = res.data.token; // Use the token from OTP verification response
-
-      const cartRes = await api.post("/api/cart/add", cartItem, {
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}` // Include the token
-        },
-        withCredentials: true,
-      });
-
-      if (cartRes.status === 200 || cartRes.status === 201) {
+      if (pendingAction === "cart") {
+        await triggerAddToCart(res.data.user.id);
         alert("✅ Login successful! Item added to cart!");
-        setShowOtpModal(false);
-        setCartName("");
-        setCartPhoneNumber("");
-        setCartOtp("");
-        setOtpSent(false);
+      } else if (pendingAction === "buyNow") {
+        navigate("/checkout", {
+          state: {
+            buyNowProduct: product,
+            quantity: quantity,
+            itemType: "project",
+          },
+        });
       }
     } catch (error) {
       alert(error.response?.data?.error || "Failed to verify OTP");
@@ -513,45 +502,42 @@ export default function ProductDetailPage() {
     );
   }
 
-  // Handle Add to Cart - Show OTP modal if not authenticated
-  const handleAddToCart = async () => {
-    if (!authUser || !isLoggedIn) {
+  const triggerAddToCart = async () => {
+    setIsAdding(true);
+    try {
+      await addToCart(product, quantity, "project");
+      setIsAdded(true);
+      setTimeout(() => setIsAdded(false), 2000);
+    } catch (err) {
+      console.error("Error adding to cart:", err);
+      alert("❌ Failed to add item to cart.");
+    } finally {
+      setIsAdding(false);
+    }
+  };
+
+  const handleAddToCart = () => {
+    if (!isLoggedIn) {
+      setPendingAction("cart");
       setShowOtpModal(true);
       return;
     }
+    triggerAddToCart();
+  };
 
-    console.log("Auth user object:", authUser);
-
-    try {
-      const cartItem = {
-        userId: authUser?.id || authUser?.userId,
-        projectId: product.id,
-        quantity: 1,
-      };
-
-      console.log("Cart item payload:", cartItem);
-
-      const response = await api.post("/api/cart/add", cartItem, {
-        headers: { "Content-Type": "application/json" },
-        withCredentials: true,
-      });
-
-      console.log("Cart add response:", response.data);
-
-      if (response.status === 200 || response.status === 201) {
-        alert("✅ Item added to cart!");
-      } else {
-        alert("❌ Failed to add item to cart.");
-      }
-    } catch (error) {
-      if (error.response) {
-        console.error("Error adding to cart:", error.response.data);
-        alert("⚠️ Error: " + JSON.stringify(error.response.data));
-      } else {
-        console.error("Error adding to cart:", error.message);
-        alert("⚠️ Something went wrong.");
-      }
+  const handleBuyNow = () => {
+    if (!isLoggedIn) {
+      setPendingAction("buyNow");
+      setShowOtpModal(true);
+      return;
     }
+    navigate("/checkout", {
+      state: {
+        buyNowProduct: product,
+        quantity: quantity,
+        itemType: "project",
+      },
+    });
   };
 
   const discountInfo = getDiscountInfo();
@@ -923,6 +909,10 @@ export default function ProductDetailPage() {
               src={`${product.image}`}
               alt={product.title}
               loading="lazy"
+              onError={(e) => {
+                e.target.onerror = null;
+                e.target.src = "https://images.unsplash.com/photo-1518770660439-4636190af475?w=500";
+              }}
               className="w-full h-80 sm:h-96 object-contain hover:scale-105 transition-transform duration-300"
             />
 
@@ -1059,17 +1049,41 @@ export default function ProductDetailPage() {
             <div className="flex flex-col sm:flex-row gap-3">
               <Button
                 size="lg"
-                className="flex items-center justify-center gap-2 bg-[#003e8b] hover:bg-[#002e66] text-white font-bold py-3 px-8 text-sm flex-1 cursor-pointer border-0 shadow-sm transition-all"
+                className={`flex items-center justify-center gap-2 font-bold py-3 px-6 text-sm flex-1 cursor-pointer border shadow-sm transition-all ${isAdded
+                    ? "bg-green-600 border-green-600 text-white"
+                    : "bg-[#003e8b] hover:bg-[#002e66] text-white border-transparent"
+                  }`}
                 onClick={handleAddToCart}
+                disabled={isAdding}
               >
-                <ShoppingCart className="h-4 w-4" />
-                Add to Cart
+                {isAdding ? (
+                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                ) : isAdded ? (
+                  <>
+                    <Check className="h-4 w-4" />
+                    <span>Added to Cart</span>
+                  </>
+                ) : (
+                  <>
+                    <ShoppingCart className="h-4 w-4" />
+                    <span>Add to Cart</span>
+                  </>
+                )}
+              </Button>
+
+              <Button
+                size="lg"
+                className="flex items-center justify-center gap-2 bg-[#fb7b02] hover:bg-[#e06c00] text-white font-bold py-3 px-6 text-sm flex-1 cursor-pointer border-0 shadow-sm transition-all"
+                onClick={handleBuyNow}
+              >
+                <Zap className="h-4 w-4 fill-white text-white" />
+                <span>Buy Now</span>
               </Button>
 
               <Button
                 size="lg"
                 variant="outline"
-                className="flex items-center justify-center gap-2 border-gray-200 text-gray-600 hover:text-[#003e8b] font-bold py-3 px-6 text-sm hover:bg-gray-50 cursor-pointer shadow-sm transition-all"
+                className="flex items-center justify-center gap-2 border-gray-200 text-gray-600 hover:text-[#003e8b] font-bold py-3 px-4 text-sm hover:bg-gray-50 cursor-pointer shadow-sm transition-all"
                 onClick={() => {
                   if (navigator.share) {
                     navigator
@@ -1086,7 +1100,7 @@ export default function ProductDetailPage() {
                 }}
               >
                 <Share2 className="h-4 w-4" />
-                Share
+                <span>Share</span>
               </Button>
             </div>
 

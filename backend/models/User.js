@@ -1,20 +1,3 @@
-// module.exports = (sequelize, DataTypes) => {
-//   const User = sequelize.define('User', {
-//     email: {
-//       type: DataTypes.STRING,
-//       allowNull: false,
-//       unique: true,
-//       validate: { isEmail: true }
-//     },
-//     password: {
-//       type: DataTypes.STRING,
-//       allowNull: false
-//     }
-//   });
-
-//   return User;
-// };
-
 module.exports = (sequelize, DataTypes) => {
   const User = sequelize.define(
     "User",
@@ -37,6 +20,18 @@ module.exports = (sequelize, DataTypes) => {
           isEmail: true,
         },
       },
+      email_verified: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false,
+      },
+      emailVerificationCode: {
+        type: DataTypes.STRING(6),
+        allowNull: true,
+      },
+      emailVerificationExpires: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
       password: {
         type: DataTypes.STRING,
         allowNull: true, // allow for Google auth users
@@ -53,38 +48,60 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: "",
       },
-      
       phoneNumber: {
         type: DataTypes.STRING(20),
         allowNull: true,
-        unique: false, // multiple nulls allowed
+        unique: false,
         validate: {
-          is: /^\+?[\d\s\-\(\)]{10,}$/, // regex for phone numbers
+          is: /^\+?[\d\s\-\(\)]{10,}$/,
         },
       },
-      address: {
-        type: DataTypes.STRING(200),
+
+      // Mandatory Address Components
+      addressLine1: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+      },
+      addressLine2: {
+        type: DataTypes.STRING(255),
         allowNull: true,
       },
       city: {
-        type: DataTypes.STRING(20),
+        type: DataTypes.STRING(100),
         allowNull: true,
+      },
+      district: {
+        type: DataTypes.STRING(100),
+        allowNull: true,
+      },
+      state: {
+        type: DataTypes.STRING(100),
+        allowNull: true,
+      },
+      country: {
+        type: DataTypes.STRING(100),
+        allowNull: true,
+        defaultValue: "India",
       },
       pincode: {
         type: DataTypes.STRING(20),
         allowNull: true,
-        validate: {
-          is: /^[0-9]{6}$/, // ✅ better regex for Indian pincode (6 digits)
-        },
       },
-      state: {
-        type: DataTypes.STRING(20),
+      address: {
+        type: DataTypes.TEXT,
         allowNull: true,
       },
-      country: {
-        type: DataTypes.STRING(20),
+      primaryAddress: {
+        type: DataTypes.TEXT,
         allowNull: true,
       },
+      addresses: {
+        type: DataTypes.JSON,
+        allowNull: true,
+        defaultValue: [],
+      },
+
+      // Profile avatar and provider
       avatar: {
         type: DataTypes.STRING,
         allowNull: true,
@@ -94,9 +111,9 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: "local",
       },
 
-      // ✅ New fields
+      // Optional profile fields
       dob: {
-        type: DataTypes.DATEONLY, // only YYYY-MM-DD
+        type: DataTypes.DATEONLY,
         allowNull: true,
       },
       gender: {
@@ -104,7 +121,7 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: true,
       },
 
-      // OTP verification fields
+      // Phone OTP verification fields
       otpCode: {
         type: DataTypes.STRING(6),
         allowNull: true,
@@ -116,6 +133,13 @@ module.exports = (sequelize, DataTypes) => {
       otpVerified: {
         type: DataTypes.BOOLEAN,
         defaultValue: false,
+      },
+
+      // Wishlist
+      wishlist: {
+        type: DataTypes.JSON,
+        allowNull: true,
+        defaultValue: [],
       },
     },
     {

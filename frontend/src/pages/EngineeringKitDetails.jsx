@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { ChevronRight, Star, ShoppingCart, Zap, Check, X, Box, Settings, Cpu, Layers } from "lucide-react";
+import { ChevronRight, Star, ShoppingCart, Zap, Check, X, Box, Settings, Cpu, Layers, Share2, FileText, Truck, Shield } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import api from "../api";
@@ -22,7 +22,7 @@ export default function EngineeringKitDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user, isLoggedIn, login } = useAuth();
-  const { dispatch } = useCart();
+  const { dispatch, addToCart } = useCart();
 
   // --- States ---
   const [product, setProduct] = useState(null);
@@ -119,25 +119,12 @@ export default function EngineeringKitDetails() {
   const reviewsCount = 10 + (Number(product.id || 0) * 7) % 150;
   const originalPrice = Math.floor(product.price * 1.3);
 
-  const triggerAddToCart = async (userId) => {
+  const triggerAddToCart = async () => {
     setIsAdding(true);
     try {
-      const cartItem = {
-        userId: userId || user?.id || user?.user_id,
-        engineeringKitId: product.id,
-        quantity: quantity,
-        price: product.price,
-      };
-
-      const response = await api.post("/api/cart/add", cartItem, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-      });
-
-      if (response.status === 200 || response.status === 201) {
-        dispatch({ type: "ADD_TO_CART", payload: product });
-        setIsAdded(true);
-        setTimeout(() => setIsAdded(false), 2000);
-      }
+      await addToCart(product, quantity, "engineering_kit");
+      setIsAdded(true);
+      setTimeout(() => setIsAdded(false), 2000);
     } catch (err) {
       console.error("Error adding to cart:", err);
       alert("❌ Failed to add item to cart.");
@@ -161,7 +148,41 @@ export default function EngineeringKitDetails() {
       setShowOtpModal(true);
       return;
     }
-    navigate("/checkout", { state: { buyNowProduct: product, quantity, itemType: "engineering_kit" } });
+    navigate("/checkout", {
+      state: {
+        buyNowProduct: product,
+        quantity: quantity,
+        itemType: "engineering_kit",
+      },
+    });
+  };
+
+  const handleShare = () => {
+    if (navigator.share) {
+      navigator
+        .share({
+          title: product.title,
+          text: `Check out this engineering kit: ${product.title}`,
+          url: window.location.href,
+        })
+        .catch((err) => console.error("Share failed:", err));
+    } else {
+      navigator.clipboard.writeText(window.location.href);
+      alert("Link copied to clipboard!");
+    }
+  };
+
+  const handleDownloadAbstract = () => {
+    if (product?.abstract_file && product.abstract_file !== "dummy-abstract.pdf") {
+      const link = document.createElement("a");
+      link.href = product.abstract_file;
+      link.download = `${product.title}-abstract.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } else {
+      alert(`📄 Download Abstract PDF: ${product.title}\n\nIncludes complete circuit layout, block diagram, component specifications, and step-by-step assembly manual.`);
+    }
   };
 
   // OTP Login Handlers
@@ -212,6 +233,11 @@ export default function EngineeringKitDetails() {
     <div className="bg-gray-50 min-h-screen pt-4 pb-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
+        {/* Promo Banner */}
+        <div className="bg-[#003e8b] text-white text-center py-2.5 px-4 mb-5 rounded-md font-bold text-xs shadow-sm flex items-center justify-center gap-2">
+          <span>⚡ FESTIVE15 - Get 15% OFF on All Project Kits! ⚡</span>
+        </div>
+
         {/* Breadcrumb */}
         <nav className="flex items-center space-x-2 text-xs text-gray-500 mb-6 bg-white py-3 px-4 rounded-md shadow-sm border border-gray-100">
           <Link to="/" className="hover:text-[#003e8b] transition-colors">Home</Link>
@@ -227,11 +253,15 @@ export default function EngineeringKitDetails() {
 
             {/* Left Column: Product Image Gallery */}
             <div className="flex flex-col items-center">
-              <div className="w-full aspect-video md:aspect-square bg-gray-50 border border-gray-100 rounded-lg flex items-center justify-center p-6 mb-4 overflow-hidden">
+              <div className="w-full aspect-video md:aspect-square bg-gray-50 border border-gray-100 rounded-lg flex items-center justify-center p-6 mb-4 overflow-hidden relative">
                 <img
                   src={product.image || "https://images.unsplash.com/photo-1518770660439-4636190af475?w=500"}
                   alt={product.title}
-                  className="max-h-[350px] max-w-full object-contain hover:scale-105 transition-transform duration-300"
+                  onError={(e) => {
+                    e.target.onerror = null;
+                    e.target.src = "https://images.unsplash.com/photo-1518770660439-4636190af475?w=500";
+                  }}
+                  className="max-h-[380px] max-w-full object-contain hover:scale-105 transition-transform duration-300"
                 />
               </div>
             </div>
@@ -265,24 +295,38 @@ export default function EngineeringKitDetails() {
                   {product.description}
                 </p>
 
-                {/* Price Display */}
-                <div className="bg-gray-50 p-4 rounded-lg mb-6 border border-gray-100">
-                  <div className="flex items-baseline gap-2.5 mb-1">
+                {/* Pricing Box */}
+                <div className="bg-gray-50 border border-gray-100 p-4 rounded-lg mb-5">
+                  <div className="flex items-baseline gap-2.5 mb-2">
                     <span className="text-2xl font-bold text-[#003e8b]">
                       ₹{product.price?.toLocaleString()}
                     </span>
                     <span className="text-sm text-gray-400 line-through">
                       ₹{originalPrice.toLocaleString()}
                     </span>
-                    <span className="text-xs text-green-600 font-bold bg-green-50 px-2 py-0.5 rounded">
-                      30% OFF
+                    <span className="text-xs text-white font-bold bg-blue-600 px-2 py-0.5 rounded">
+                      Save ₹{(originalPrice - product.price).toLocaleString()}
                     </span>
                   </div>
-                  <span className="text-[10px] text-gray-400">Inclusive of all local taxes</span>
+
+                  <div className="space-y-1 text-xs text-gray-500 border-t border-gray-200 pt-2.5 mt-2">
+                    <div className="flex justify-between">
+                      <span>Base Price:</span>
+                      <span>₹{product.price?.toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>GST (18%):</span>
+                      <span>₹{Math.round(product.price * 0.18).toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between font-bold text-gray-800 border-t border-gray-100 pt-1.5 text-sm">
+                      <span>Total Payable (incl. GST):</span>
+                      <span className="text-gray-900">₹{(product.price + Math.round(product.price * 0.18)).toLocaleString()}</span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* Quantity and Checkout Actions */}
+              {/* Quantity and Actions */}
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
                   <span className="text-xs text-gray-500 font-bold">Quantity:</span>
@@ -305,17 +349,18 @@ export default function EngineeringKitDetails() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {/* 3 Action Buttons: Add to Cart, Buy Now, Share */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <button
                     onClick={handleAddToCart}
                     disabled={isAdding}
-                    className={`flex items-center justify-center gap-2 py-3 px-4 text-xs font-bold rounded shadow-sm border border-[#003e8b] cursor-pointer transition duration-300 ${isAdded
+                    className={`flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-bold rounded shadow-sm border border-[#003e8b] cursor-pointer transition duration-300 ${isAdded
                         ? "bg-green-600 border-green-600 text-white"
-                        : "bg-white text-[#003e8b] hover:bg-gray-50"
+                        : "bg-[#003e8b] text-white hover:bg-[#002e66]"
                       }`}
                   >
                     {isAdding ? (
-                      <div className="w-3.5 h-3.5 border-2 border-[#003e8b] border-t-transparent rounded-full animate-spin"></div>
+                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
                     ) : isAdded ? (
                       <>
                         <Check className="h-4 w-4" />
@@ -331,11 +376,49 @@ export default function EngineeringKitDetails() {
 
                   <button
                     onClick={handleBuyNow}
-                    className="flex items-center justify-center gap-2 py-3 px-4 text-xs font-bold rounded shadow bg-[#fb7b02] hover:bg-[#e06c00] text-white border-0 cursor-pointer transition duration-300"
+                    className="flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-bold rounded shadow bg-[#fb7b02] hover:bg-[#e06c00] text-white border-0 cursor-pointer transition duration-300"
                   >
                     <Zap className="h-4 w-4 fill-white text-white" />
                     <span>Buy Now</span>
                   </button>
+
+                  <button
+                    onClick={handleShare}
+                    className="flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-bold rounded border border-gray-200 text-gray-700 hover:bg-gray-50 cursor-pointer transition duration-300 bg-white"
+                  >
+                    <Share2 className="h-4 w-4 text-gray-500" />
+                    <span>Share</span>
+                  </button>
+                </div>
+
+                {/* Download Abstract File (PDF) */}
+                <button
+                  onClick={handleDownloadAbstract}
+                  className="w-full bg-[#1c1c1c] hover:bg-black text-white font-bold py-2.5 px-4 rounded text-xs transition duration-300 shadow-sm cursor-pointer border-0 flex items-center justify-center gap-2 mt-2"
+                >
+                  <FileText className="h-4 w-4" />
+                  <span>Download Abstract File (PDF)</span>
+                </button>
+              </div>
+
+              {/* Trust Badges Bar */}
+              <div className="grid grid-cols-3 gap-3 border-t border-gray-100 pt-4 mt-5">
+                <div className="text-center p-2.5 bg-gray-50 rounded border border-gray-100">
+                  <Truck className="h-4 w-4 text-[#003e8b] mx-auto mb-1" />
+                  <div className="text-[10px] font-bold text-gray-800">Free Shipping</div>
+                  <div className="text-[9px] text-gray-500">Above ₹2000</div>
+                </div>
+
+                <div className="text-center p-2.5 bg-gray-50 rounded border border-gray-100">
+                  <Shield className="h-4 w-4 text-green-600 mx-auto mb-1" />
+                  <div className="text-[10px] font-bold text-gray-800">100% Tested</div>
+                  <div className="text-[9px] text-gray-500">Quality Verified</div>
+                </div>
+
+                <div className="text-center p-2.5 bg-gray-50 rounded border border-gray-100">
+                  <FileText className="h-4 w-4 text-[#003e8b] mx-auto mb-1" />
+                  <div className="text-[10px] font-bold text-gray-800">Full Report</div>
+                  <div className="text-[9px] text-gray-500">Included on Buy</div>
                 </div>
               </div>
 

@@ -52,11 +52,12 @@ const Footer = () => {
 
   const quickLinks = [
     { name: "Home", path: "/" },
+    { name: "Track Order", path: "/track-order" },
+    { name: "My Orders", path: "/orders" },
     { name: "All Project Kits", path: "/projects" },
-    { name: "Product Categories", path: "/categories" },
-    { name: "My Cart", path: "/cart" },
+    { name: "Engineering Kits", path: "/engineering-kit" },
+    { name: "DIY Project Kits", path: "/diy-project-kits" },
     { name: "Profile & Account", path: "/account" },
-    { name: "Free IoT Platform", path: "https://getyourprojectdone.in/iot_platform/", external: true }
   ];
 
   return (
@@ -204,21 +205,24 @@ const Footer = () => {
             <ul className="space-y-3.5 text-sm w-full flex flex-col items-center lg:items-start">
               <li className="flex justify-center lg:justify-start items-center space-x-3">
                 <Phone className="w-4 h-4 text-[#fb7b02] shrink-0" />
-                <a href="tel:+917030023573" className="hover:text-white transition-colors">
-                  +91 70300 23573
+                <a href="tel:+919699456731" className="hover:text-white transition-colors">
+                  +91 96994 56731
                 </a>
               </li>
               <li className="flex justify-center lg:justify-start items-center space-x-3">
                 <MessageCircle className="w-4 h-4 text-[#fb7b02] shrink-0" />
                 <a href="https://wa.me/917030023573" target="_blank" rel="noreferrer" className="hover:text-white transition-colors">
-                  WhatsApp Direct Support
+                  WhatsApp Support: +91 70300 23573
                 </a>
               </li>
               <li className="flex justify-center lg:justify-start items-center space-x-3">
                 <Mail className="w-4 h-4 text-[#fb7b02] shrink-0" />
-                <a href="mailto:support@getyourprojectdone.com" className="hover:text-white transition-colors">
-                  support@getyourprojectdone.com
+                <a href="mailto:support@getyourprojectdone.in" className="hover:text-white transition-colors">
+                  support@getyourprojectdone.in
                 </a>
+              </li>
+              <li className="pt-2 border-t border-gray-800 text-[11px] text-gray-500">
+                GSTIN: <span className="font-mono text-gray-400 font-bold">27AABCU9603R1ZM</span>
               </li>
             </ul>
           </div>

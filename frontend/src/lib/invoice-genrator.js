@@ -5,18 +5,27 @@ import "jspdf-autotable";
 export const generateExcelInvoice = (invoiceData) => {
   const wb = XLSX.utils.book_new();
 
+  const subtotal = invoiceData.pricing.subtotal;
+  const gst = invoiceData.pricing.gst || Math.round(subtotal * 0.18);
+  const cgst = Math.round(gst / 2);
+  const sgst = Math.round(gst / 2);
+
   const headerData = [
-    ["KITSINDIA - INVOICE"],
-    ["Premium Engineering Project Kits & Solutions"],
-    ["Email: support@getyourprojectdone.com | Phone: +91-9876543210"],
-    ["Website: www.getyourprojectdone.com"],
+    ["GET YOUR PROJECT DONE - TAX INVOICE"],
+    ["Engipro Technologies Private Limited"],
+    ["GSTIN: 27AABCU9603R1ZM | PAN: AABCU9603R | State Code: 27 (Maharashtra)"],
+    ["Innovation & Robotics Hub, Shivaji Nagar, Pune, Maharashtra - 411005"],
+    ["Email: support@getyourprojectdone.in | Phone: +91-9699456731 / +91-7030023573"],
+    ["Website: www.getyourprojectdone.in"],
     [""],
     ["INVOICE DETAILS"],
-    ["Invoice Number:", invoiceData.orderId],
+    ["Invoice Number:", `INV-${invoiceData.orderId}`],
+    ["Order ID:", invoiceData.orderId],
     ["Invoice Date:", invoiceData.orderDate],
     ["Payment Method:", invoiceData.paymentMethod],
+    ["Place of Supply:", `${invoiceData.customerInfo.state || "Maharashtra"} (27)`],
     [""],
-    ["BILLING INFORMATION"],
+    ["BILLING & SHIPPING INFORMATION"],
     ["Customer Name:", invoiceData.customerInfo.name],
     ["Email:", invoiceData.customerInfo.email],
     ["Mobile:", invoiceData.customerInfo.mobile],
@@ -24,22 +33,16 @@ export const generateExcelInvoice = (invoiceData) => {
     ["City:", invoiceData.customerInfo.city],
     ["State:", invoiceData.customerInfo.state],
     ["Pincode:", invoiceData.customerInfo.pincode],
-  ];
-
-  if (invoiceData.customerInfo.landmark) {
-    headerData.push(["Landmark:", invoiceData.customerInfo.landmark]);
-  }
-
-  headerData.push(
     [""],
     ["ORDER ITEMS"],
-    ["S.No.", "Product Name", "Quantity", "Unit Price (₹)", "Total (₹)"]
-  );
+    ["S.No.", "Product Description", "HSN/SAC", "Quantity", "Unit Rate (₹)", "Total (₹)"]
+  ];
 
   invoiceData.items.forEach((item, index) => {
     headerData.push([
       (index + 1).toString(),
       item.title,
+      "8471",
       item.quantity.toString(),
       item.price.toLocaleString(),
       item.total.toLocaleString(),
@@ -48,10 +51,10 @@ export const generateExcelInvoice = (invoiceData) => {
 
   headerData.push(
     [""],
-    ["PRICING SUMMARY"],
-    ["Subtotal:", `₹${invoiceData.pricing.subtotal.toLocaleString()}`],
-    ["Discount (5%):", `-₹${invoiceData.pricing.discount.toLocaleString()}`],
-    ["GST (18%):", `₹${invoiceData.pricing.gst.toLocaleString()}`],
+    ["TAX & PRICING SUMMARY"],
+    ["Subtotal (Taxable Value):", `₹${subtotal.toLocaleString()}`],
+    ["CGST (9.0%):", `₹${cgst.toLocaleString()}`],
+    ["SGST (9.0%):", `₹${sgst.toLocaleString()}`],
     [
       "Delivery Charges:",
       invoiceData.pricing.deliveryCharge === 0
@@ -59,155 +62,172 @@ export const generateExcelInvoice = (invoiceData) => {
         : `₹${invoiceData.pricing.deliveryCharge.toLocaleString()}`,
     ],
     [""],
-    ["TOTAL AMOUNT:", `₹${invoiceData.pricing.finalTotal.toLocaleString()}`],
+    ["GRAND TOTAL (INR):", `₹${invoiceData.pricing.finalTotal.toLocaleString()}`],
     [""],
-    ["Thank you for choosing KitsIndia!"],
-    ["For support, contact us at support@getyourprojectdone.com"]
+    ["Customer Support: support@getyourprojectdone.in | WhatsApp: +91 70300 23573"],
+    ["Warranty: 7-Day Technical Replacement Support on All Hardware Kits"]
   );
 
   const ws = XLSX.utils.aoa_to_sheet(headerData);
-
   ws["!cols"] = [
     { wch: 15 },
-    { wch: 40 },
+    { wch: 45 },
+    { wch: 12 },
     { wch: 10 },
     { wch: 15 },
     { wch: 15 },
   ];
 
-  XLSX.utils.book_append_sheet(wb, ws, "Invoice");
-
-  const fileName = `KitsIndia_Invoice_${invoiceData.orderId}.xlsx`;
+  XLSX.utils.book_append_sheet(wb, ws, "Tax Invoice");
+  const fileName = `GetYourProjectDone_Invoice_${invoiceData.orderId}.xlsx`;
   XLSX.writeFile(wb, fileName);
 };
 
 export const generatePDFInvoice = (invoiceData) => {
   const doc = new jsPDF();
 
-  doc.setFontSize(20);
-  doc.setFont("helvetica", "bold");
-  doc.text("KITSINDIA", 20, 20);
+  const subtotal = invoiceData.pricing.subtotal;
+  const gst = invoiceData.pricing.gst || Math.round(subtotal * 0.18);
+  const cgst = Math.round(gst / 2);
+  const sgst = Math.round(gst / 2);
 
-  doc.setFontSize(12);
-  doc.setFont("helvetica", "normal");
-  doc.text("Premium Engineering Project Kits & Solutions", 20, 30);
-  doc.text(
-    "Email: support@getyourprojectdone.com | Phone: +91-9876543210",
-    20,
-    38
-  );
-  doc.text("Website: www.getyourprojectdone.com", 20, 46);
-
-  doc.setFontSize(14);
+  // Brand Header
+  doc.setFontSize(18);
   doc.setFont("helvetica", "bold");
-  doc.text("INVOICE", 20, 65);
+  doc.setTextColor(0, 62, 139); // #003e8b
+  doc.text("GET YOUR PROJECT DONE", 14, 18);
 
   doc.setFontSize(10);
-  doc.setFont("helvetica", "normal");
-  doc.text(`Invoice Number: ${invoiceData.orderId}`, 20, 75);
-  doc.text(`Invoice Date: ${invoiceData.orderDate}`, 20, 83);
-  doc.text(`Payment Method: ${invoiceData.paymentMethod}`, 20, 91);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(251, 123, 2); // #fb7b02
+  doc.text("ENGIPRO TECHNOLOGIES PVT. LTD.", 14, 25);
 
+  doc.setFontSize(8.5);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(80, 80, 80);
+  doc.text("GSTIN: 27AABCU9603R1ZM  |  PAN: AABCU9603R  |  State: Maharashtra (27)", 14, 31);
+  doc.text("Shivaji Nagar, Pune, Maharashtra - 411005  |  support@getyourprojectdone.in", 14, 36);
+
+  // Invoice Title Right Aligned
   doc.setFontSize(12);
   doc.setFont("helvetica", "bold");
-  doc.text("BILLING INFORMATION", 20, 110);
+  doc.setTextColor(0, 0, 0);
+  doc.text("TAX INVOICE", 150, 18);
 
-  doc.setFontSize(10);
+  doc.setFontSize(8.5);
   doc.setFont("helvetica", "normal");
-  let yPos = 120;
-  doc.text(`Name: ${invoiceData.customerInfo.name}`, 20, yPos);
-  doc.text(`Email: ${invoiceData.customerInfo.email}`, 20, yPos + 8);
-  doc.text(`Mobile: ${invoiceData.customerInfo.mobile}`, 20, yPos + 16);
-  doc.text(`Address: ${invoiceData.customerInfo.address}`, 20, yPos + 24);
-  doc.text(
-    `City: ${invoiceData.customerInfo.city}, ${invoiceData.customerInfo.state} - ${invoiceData.customerInfo.pincode}`,
-    20,
-    yPos + 32
-  );
+  doc.text(`Invoice No: INV-${invoiceData.orderId}`, 140, 25);
+  doc.text(`Order ID: ${invoiceData.orderId}`, 140, 30);
+  doc.text(`Date: ${invoiceData.orderDate}`, 140, 35);
+  doc.text(`Payment: ${invoiceData.paymentMethod}`, 140, 40);
 
-  if (invoiceData.customerInfo.landmark) {
-    doc.text(`Landmark: ${invoiceData.customerInfo.landmark}`, 20, yPos + 40);
-    yPos += 8;
-  }
+  doc.setDrawColor(200, 200, 200);
+  doc.line(14, 45, 196, 45);
 
-  const tableStartY = yPos + 55;
-  doc.setFontSize(12);
+  // Customer Information
+  doc.setFontSize(9.5);
   doc.setFont("helvetica", "bold");
-  doc.text("ORDER ITEMS", 20, tableStartY - 10);
+  doc.setTextColor(0, 62, 139);
+  doc.text("BILLED TO & SHIPPED TO:", 14, 52);
 
+  doc.setFontSize(8.5);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(30, 30, 30);
+  doc.text(`${invoiceData.customerInfo.name}`, 14, 58);
+
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(70, 70, 70);
+  doc.text(`Phone: +91 ${invoiceData.customerInfo.mobile}   |   Email: ${invoiceData.customerInfo.email || "N/A"}`, 14, 63);
+  doc.text(`Address: ${invoiceData.customerInfo.address}`, 14, 68);
+  doc.text(`${invoiceData.customerInfo.city}, ${invoiceData.customerInfo.state} - ${invoiceData.customerInfo.pincode}`, 14, 73);
+
+  // Items Table
+  const tableStartY = 78;
   const tableData = invoiceData.items.map((item, index) => [
     (index + 1).toString(),
     item.title,
+    "8471",
     item.quantity.toString(),
-    `₹${item.price.toLocaleString()}`,
-    `₹${item.total.toLocaleString()}`,
+    `Rs. ${Number(item.price).toLocaleString()}`,
+    `Rs. ${Number(item.total).toLocaleString()}`,
   ]);
 
   doc.autoTable({
     startY: tableStartY,
-    head: [["S.No.", "Product Name", "Qty", "Unit Price", "Total"]],
+    head: [["#", "Product Description", "HSN", "Qty", "Unit Price", "Total"]],
     body: tableData,
     theme: "grid",
-    headStyles: { fillColor: [220, 38, 38] },
-    styles: { fontSize: 9 },
+    headStyles: { 
+      fillColor: [0, 62, 139], 
+      textColor: [255, 255, 255], 
+      fontStyle: "bold",
+      fontSize: 8.5 
+    },
+    styles: { fontSize: 8, cellPadding: 3 },
     columnStyles: {
-      0: { cellWidth: 15 },
-      1: { cellWidth: 80 },
-      2: { cellWidth: 20 },
-      3: { cellWidth: 30 },
-      4: { cellWidth: 30 },
+      0: { cellWidth: 10, halign: "center" },
+      1: { cellWidth: 85 },
+      2: { cellWidth: 20, halign: "center" },
+      3: { cellWidth: 15, halign: "center" },
+      4: { cellWidth: 28, halign: "right" },
+      5: { cellWidth: 28, halign: "right" },
     },
   });
 
-  const finalY = doc.lastAutoTable.finalY + 20;
+  const finalY = doc.lastAutoTable.finalY + 8;
 
-  doc.setFontSize(12);
+  // Support notes on left
+  doc.setFontSize(8);
   doc.setFont("helvetica", "bold");
-  doc.text("PRICING SUMMARY", 120, finalY);
+  doc.setTextColor(0, 62, 139);
+  doc.text("CUSTOMER SUPPORT & WARRANTY:", 14, finalY);
 
-  doc.setFontSize(10);
   doc.setFont("helvetica", "normal");
+  doc.setTextColor(80, 80, 80);
+  doc.text("• 7-Day Technical Component Replacement Guarantee.", 14, finalY + 5);
+  doc.text("• WhatsApp Support: +91 70300 23573", 14, finalY + 10);
+  doc.text("• Helpline: +91 96994 56731 | support@getyourprojectdone.in", 14, finalY + 15);
+  doc.text("• Live order tracking available at www.getyourprojectdone.in/track-order", 14, finalY + 20);
+
+  // Pricing summary on right
+  const summaryX = 135;
+  doc.setFontSize(8.5);
+  doc.setTextColor(60, 60, 60);
+
+  doc.text(`Taxable Subtotal:`, summaryX, finalY);
+  doc.text(`Rs. ${subtotal.toLocaleString()}`, 196, finalY, { align: "right" });
+
+  doc.text(`CGST (9.0%):`, summaryX, finalY + 5);
+  doc.text(`Rs. ${cgst.toLocaleString()}`, 196, finalY + 5, { align: "right" });
+
+  doc.text(`SGST (9.0%):`, summaryX, finalY + 10);
+  doc.text(`Rs. ${sgst.toLocaleString()}`, 196, finalY + 10, { align: "right" });
+
+  doc.text(`Delivery:`, summaryX, finalY + 15);
   doc.text(
-    `Subtotal: ₹${invoiceData.pricing.subtotal.toLocaleString()}`,
-    120,
-    finalY + 12
-  );
-  doc.text(
-    `Discount (5%): -₹${invoiceData.pricing.discount.toLocaleString()}`,
-    120,
-    finalY + 20
-  );
-  doc.text(
-    `GST (18%): ₹${invoiceData.pricing.gst.toLocaleString()}`,
-    120,
-    finalY + 28
-  );
-  doc.text(
-    `Delivery: ${
-      invoiceData.pricing.deliveryCharge === 0
-        ? "FREE"
-        : `₹${invoiceData.pricing.deliveryCharge.toLocaleString()}`
-    }`,
-    120,
-    finalY + 36
+    invoiceData.pricing.deliveryCharge === 0 ? "FREE" : `Rs. ${invoiceData.pricing.deliveryCharge.toLocaleString()}`,
+    196,
+    finalY + 15,
+    { align: "right" }
   );
 
-  doc.setFont("helvetica", "bold");
-  doc.text(
-    `TOTAL: ₹${invoiceData.pricing.finalTotal.toLocaleString()}`,
-    120,
-    finalY + 50
-  );
+  doc.setDrawColor(0, 62, 139);
+  doc.line(summaryX, finalY + 19, 196, finalY + 19);
 
   doc.setFontSize(10);
-  doc.setFont("helvetica", "italic");
-  doc.text("Thank you for choosing KitsIndia!", 20, finalY + 80);
-  doc.text(
-    "For support, contact us at support@getyourprojectdone.com",
-    20,
-    finalY + 88
-  );
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(0, 62, 139);
+  doc.text(`FINAL TOTAL:`, summaryX, finalY + 25);
+  doc.text(`Rs. ${invoiceData.pricing.finalTotal.toLocaleString()}`, 196, finalY + 25, { align: "right" });
 
-  const fileName = `KitsIndia_Invoice_${invoiceData.orderId}.pdf`;
+  // Signature line
+  const footerY = Math.max(finalY + 45, 260);
+  doc.setFontSize(7.5);
+  doc.setFont("helvetica", "italic");
+  doc.setTextColor(120, 120, 120);
+  doc.text("This is a computer-generated tax invoice and requires no physical signature.", 14, footerY);
+  doc.text("For Engipro Technologies Pvt. Ltd. (Authorized Signatory)", 196, footerY, { align: "right" });
+
+  const fileName = `Invoice_${invoiceData.orderId}.pdf`;
   doc.save(fileName);
 };

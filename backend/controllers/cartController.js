@@ -1,239 +1,272 @@
-
-// // Add item to cart
-// // filepath: /home/gaju/Getprojectdonebackend/backend/controllers/cartController.js
-// // filepath: /home/gaju/GetYourProjectDone/backend/controllers/cartController.js
-// // filepath: /home/gaju/GetYourProjectDone/backend/controllers/cartController.js
-// const { CartItem, Project, User } = require('../models'); // Fix: User not user
-
-// exports.addToCart = async (req, res) => {
-//   if (!req.body || !req.body.userId) {
-//     return res.status(400).json({ message: 'Missing userId in request body' });
-//   }
-//   const { userId, projectId, quantity } = req.body;
-
-//   try {
-//     console.log('Adding to cart:', { userId, projectId, quantity });
-    
-//     // Check if user exists
-//     const userRecord = await User.findByPk(userId); // Rename variable to avoid conflict
-//     if (!userRecord) {
-//       return res.status(404).json({ error: 'User not found' });
-//     }
-
-//     // Check if project exists
-//     const project = await Project.findByPk(projectId);
-//     if (!project) {
-//       return res.status(404).json({ error: 'Project not found' });
-//     }
-    
-//     const existing = await CartItem.findOne({ where: { userId, projectId } });
-
-//     if (existing) {
-//       existing.quantity += quantity || 1;
-//       await existing.save();
-//       return res.json(existing);
-//     }
-
-//     const cartItem = await CartItem.create({ userId, projectId, quantity: quantity || 1 });
-//     res.status(201).json(cartItem);
-//   } catch (err) {
-//     console.error('Cart error details:', {
-//       message: err.message,
-//       stack: err.stack,
-//       name: err.name
-//     });
-//     res.status(500).json({ error: 'Failed to add to cart', details: err.message });
-//   }
-// };
-
-// // Get user's cart
-// exports.getCart = async (req, res) => {
-//   const { userId } = req.params;
-
-//   try {
-//     const cartItems = await CartItem.findAll({
-//       where: { userId },
-//       include: [{ model: Project }]
-//     });
-
-//     // Flatten the response for the frontend
-//     const result = cartItems.map(item => ({
-//       id: item.id,
-//       userId: item.userId,
-//       projectId: item.projectId,
-//       quantity: item.quantity,
-//       // Spread project details if available
-//       ...(item.Project ? {
-//         title: item.Project.title,
-//         description: item.Project.description,
-//         image: item.Project.image,
-//         price: item.Project.price,
-//         category: item.Project.categoryId,
-//         subcategory: item.Project.subcategoryId,
-//         difficulty: item.Project.difficulty
-//       } : {})
-//     }));
-
-//     res.json(result);
-//   } catch (err) {
-//     res.status(500).json({ error: 'Failed to fetch cart' });
-//   }
-// };
-
-// // Remove item from cart
-// exports.removeFromCart = async (req, res) => {
-//   const { id } = req.params;
-//   try {
-//     await CartItem.destroy({ where: { id } });
-//     res.json({ message: 'Item removed from cart' });
-//   } catch (err) {
-//     res.status(500).json({ error: 'Failed to remove item' });
-//   }
-// };
-// exports.updateQuantity = async (req, res) => {
-//   const { id } = req.params;
-//   const { quantity } = req.body;
-
-//   try {
-//     console.log("Request to update cart item:", id, "to quantity:", quantity);
-
-// const cartItem = await CartItem.findByPk(id);
-//     if (!cartItem) {
-//       return res.status(404).json({ message: "Cart item not found" });
-//     }
-
-//     cartItem.quantity = quantity;
-//     await cartItem.save();
-
-//     res.json(cartItem);
-//   } catch (error) {
-//     console.error("❌ Error updating cart quantity:", error); // Log real error
-//     res.status(500).json({ message: "Server error" });
-//   }
-// };
-
-
 const { CartItem, Project, EngineeringKit, User } = require('../models');
+
+// Helper to compute authoritative cart data and financial totals
+const getCartData = async (userId) => {
+  const cartItems = await CartItem.findAll({
+    where: { userId },
+    include: [{ model: Project }, { model: EngineeringKit }],
+    order: [['createdAt', 'ASC']],
+  });
+
+  const items = cartItems.map((item) => {
+    const isKit = item.itemType === 'engineering_kit' || !!item.engineeringKitId;
+    const source = isKit ? item.EngineeringKit : item.Project;
+    const price = Number(source?.price) || 0;
+    const quantity = Math.max(1, Number(item.quantity) || 1);
+    const itemSubtotal = price * quantity;
+
+    return {
+      id: item.id,
+      cartItemId: item.id,
+      userId: item.userId,
+      itemType: isKit ? 'engineering_kit' : 'project',
+      projectId: item.projectId,
+      engineeringKitId: item.engineeringKitId,
+      quantity,
+      price,
+      itemSubtotal,
+      title: source?.title || (isKit ? 'Engineering Kit' : 'DIY Project'),
+      description: source?.description || '',
+      image: source?.image || '/placeholder-image.jpg',
+      difficulty: source?.difficulty || 'N/A',
+      category: source?.category || (isKit ? 'Engineering' : 'DIY'),
+      subcategory: source?.subcategory || '',
+    };
+  });
+
+  const subtotal = items.reduce((sum, item) => sum + item.itemSubtotal, 0);
+  const gstRate = 0.18; // Existing GST rate: 18%
+  const gst = Math.round(subtotal * gstRate);
+  const deliveryCharge = subtotal > 2000 || subtotal === 0 ? 0 : 99;
+  const finalTotal = subtotal + gst + deliveryCharge;
+  const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
+
+  return {
+    items,
+    itemCount,
+    subtotal,
+    gstRate,
+    gst,
+    deliveryCharge,
+    finalTotal,
+  };
+};
 
 // Add item to cart
 exports.addToCart = async (req, res) => {
-  const { userId, projectId, engineeringKitId, quantity } = req.body;
-  const itemType = engineeringKitId ? 'engineering_kit' : 'project';
-
-  if (!userId || (!projectId && !engineeringKitId)) {
-    return res.status(400).json({ message: 'Missing userId or projectId/engineeringKitId in request body' });
-  }
-
   try {
-    // Check if user exists
+    const userId = req.user?.id || req.user?.userId || req.body?.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: User authentication required' });
+    }
+
+    const { projectId, engineeringKitId, quantity = 1 } = req.body;
+    let itemType = req.body.itemType;
+    if (!itemType) {
+      itemType = engineeringKitId ? 'engineering_kit' : 'project';
+    }
+
+    if (!projectId && !engineeringKitId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing productId or engineeringKitId in request body',
+      });
+    }
+
+    const qtyToAdd = Math.max(1, parseInt(quantity, 10) || 1);
+
+    // Verify user exists in database
     const userRecord = await User.findByPk(userId);
-    if (!userRecord) return res.status(404).json({ error: 'User not found' });
+    if (!userRecord) {
+      return res.status(404).json({ success: false, error: 'User not found in database' });
+    }
 
-    // Check if the item exists
-    if (itemType === 'engineering_kit') {
-      const kit = await EngineeringKit.findByPk(engineeringKitId);
-      if (!kit) return res.status(404).json({ error: 'Engineering kit not found' });
+    // Verify product exists and fetch authoritative price
+    let targetProduct = null;
+    if (itemType === 'engineering_kit' || engineeringKitId) {
+      itemType = 'engineering_kit';
+      const kitId = engineeringKitId || projectId;
+      targetProduct = await EngineeringKit.findByPk(kitId);
+      if (!targetProduct) {
+        return res.status(404).json({ success: false, error: 'Engineering kit not found' });
+      }
     } else {
-      const project = await Project.findByPk(projectId);
-      if (!project) return res.status(404).json({ error: 'Project not found' });
+      itemType = 'project';
+      targetProduct = await Project.findByPk(projectId);
+      if (!targetProduct) {
+        return res.status(404).json({ success: false, error: 'Project not found' });
+      }
     }
 
-    // Check if already in cart
-    const whereClause = itemType === 'engineering_kit'
-      ? { userId, engineeringKitId, itemType }
-      : { userId, projectId, itemType };
-    const existing = await CartItem.findOne({ where: whereClause });
-    if (existing) {
-      existing.quantity += quantity || 1;
-      await existing.save();
-      return res.json(existing);
+    // Check if already in cart - increment quantity instead of creating duplicates
+    const whereClause =
+      itemType === 'engineering_kit'
+        ? { userId, engineeringKitId: targetProduct.id, itemType: 'engineering_kit' }
+        : { userId, projectId: targetProduct.id, itemType: 'project' };
+
+    let cartItem = await CartItem.findOne({ where: whereClause });
+
+    if (cartItem) {
+      cartItem.quantity = (parseInt(cartItem.quantity, 10) || 0) + qtyToAdd;
+      await cartItem.save();
+    } else {
+      cartItem = await CartItem.create({
+        userId,
+        itemType,
+        projectId: itemType === 'project' ? targetProduct.id : null,
+        engineeringKitId: itemType === 'engineering_kit' ? targetProduct.id : null,
+        quantity: qtyToAdd,
+      });
     }
 
-    const cartItem = await CartItem.create({
-      userId,
-      itemType,
-      projectId: itemType === 'project' ? projectId : null,
-      engineeringKitId: itemType === 'engineering_kit' ? engineeringKitId : null,
-      quantity: quantity || 1,
+    // Fetch synchronized updated cart
+    const cartData = await getCartData(userId);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Item added to cart successfully',
+      item: cartItem,
+      ...cartData,
     });
-
-    res.status(201).json(cartItem);
-
   } catch (err) {
     console.error('Cart add error:', err);
-    res.status(500).json({ error: 'Failed to add to cart', details: err.message });
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to add item to cart',
+      details: err.message,
+    });
   }
 };
 
-// Get user's cart
+// Get user's cart with authoritative financial calculations
 exports.getCart = async (req, res) => {
-  const { userId } = req.params;
-
   try {
-    const cartItems = await CartItem.findAll({
-      where: { userId },
-      include: [{ model: Project }, { model: EngineeringKit }],
+    const userId = req.user?.id || req.user?.userId || req.params.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: User authentication required' });
+    }
+
+    const cartData = await getCartData(userId);
+
+    // Provide standard response with both items array and totals
+    return res.status(200).json({
+      success: true,
+      ...cartData,
     });
-
-    const result = cartItems.map(item => {
-      const source = item.itemType === 'engineering_kit' ? item.EngineeringKit : item.Project;
-      return {
-        id: item.id,           // CartItem ID
-        userId: item.userId,
-        itemType: item.itemType,
-        projectId: item.projectId,
-        engineeringKitId: item.engineeringKitId,
-        quantity: item.quantity,
-        price: source?.price || 0,
-        title: source?.title || 'Untitled Product',
-        description: source?.description || '',
-        image: source?.image || '/placeholder-image.jpg',
-        difficulty: source?.difficulty || 'N/A',
-        category: source?.category || 'Category',
-        subcategory: source?.subcategory || 'Subcategory',
-      };
-    });
-
-    res.json(result);
-
   } catch (err) {
     console.error('Cart fetch error:', err);
-    res.status(500).json({ error: 'Failed to fetch cart' });
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to fetch cart',
+      details: err.message,
+    });
   }
 };
 
 // Remove item from cart
 exports.removeFromCart = async (req, res) => {
-  const { id } = req.params;
-
   try {
-    const deleted = await CartItem.destroy({ where: { id } });
-    if (!deleted) return res.status(404).json({ error: 'Cart item not found' });
+    const userId = req.user?.id || req.user?.userId;
+    const { id } = req.params;
 
-    res.json({ message: 'Item removed from cart' });
+    const cartItem = await CartItem.findByPk(id);
+    if (!cartItem) {
+      return res.status(404).json({ success: false, error: 'Cart item not found' });
+    }
+
+    // Verify ownership if userId is available
+    if (userId && cartItem.userId !== userId) {
+      return res.status(403).json({ success: false, error: 'Not authorized to remove this item' });
+    }
+
+    const ownerId = cartItem.userId;
+    await cartItem.destroy();
+
+    const cartData = await getCartData(ownerId);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Item removed from cart',
+      ...cartData,
+    });
   } catch (err) {
     console.error('Cart remove error:', err);
-    res.status(500).json({ error: 'Failed to remove item' });
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to remove item',
+      details: err.message,
+    });
   }
 };
 
 // Update quantity
 exports.updateQuantity = async (req, res) => {
-  const { id } = req.params;
-  const { quantity } = req.body;
-
-  if (quantity < 1) return res.status(400).json({ message: 'Quantity must be at least 1' });
-
   try {
-    const cartItem = await CartItem.findByPk(id);
-    if (!cartItem) return res.status(404).json({ message: 'Cart item not found' });
+    const userId = req.user?.id || req.user?.userId;
+    const { id } = req.params;
+    const { quantity } = req.body;
 
-    cartItem.quantity = quantity;
+    const newQty = parseInt(quantity, 10);
+    if (!newQty || newQty < 1) {
+      return res.status(400).json({ success: false, message: 'Quantity must be at least 1' });
+    }
+
+    const cartItem = await CartItem.findByPk(id);
+    if (!cartItem) {
+      return res.status(404).json({ success: false, message: 'Cart item not found' });
+    }
+
+    if (userId && cartItem.userId !== userId) {
+      return res.status(403).json({ success: false, error: 'Not authorized to update this item' });
+    }
+
+    cartItem.quantity = newQty;
     await cartItem.save();
 
-    res.json(cartItem);
+    const cartData = await getCartData(cartItem.userId);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Cart quantity updated successfully',
+      item: cartItem,
+      ...cartData,
+    });
   } catch (err) {
     console.error('Cart update error:', err);
-    res.status(500).json({ message: 'Failed to update cart item' });
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update cart item',
+      details: err.message,
+    });
+  }
+};
+
+// Clear entire cart for authenticated user
+exports.clearCart = async (req, res) => {
+  try {
+    const userId = req.user?.id || req.user?.userId || req.params.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: User authentication required' });
+    }
+
+    await CartItem.destroy({ where: { userId } });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Cart cleared successfully',
+      items: [],
+      itemCount: 0,
+      subtotal: 0,
+      gst: 0,
+      deliveryCharge: 0,
+      finalTotal: 0,
+    });
+  } catch (err) {
+    console.error('Cart clear error:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to clear cart',
+      details: err.message,
+    });
   }
 };

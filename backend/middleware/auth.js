@@ -36,11 +36,15 @@ const authenticateUser = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    // console.log(" Token decoded successfully:", decoded);
-    req.user = decoded;
+    const userId = decoded.userId || decoded.id;
+    req.user = {
+      ...decoded,
+      id: userId,
+      userId: userId,
+      email: decoded.email,
+    };
     next();
   } catch (err) {
-    // console.log("Token verification failed:", err.message);
     return res.status(401).json({ error: "Unauthorized: Invalid token" });
   }
 };

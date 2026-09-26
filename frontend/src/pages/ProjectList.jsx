@@ -786,11 +786,15 @@ const ProjectList = () => {
                       return (
                         <Card key={project.id} className="group bg-white border border-gray-100 hover:border-gray-200 rounded-lg shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden flex flex-col md:flex-row p-0">
                           {/* Image box */}
-                          <div className="md:w-60 bg-gray-50 flex items-center justify-center p-4 border-b md:border-b-0 md:border-r border-gray-100 relative shrink-0">
+                          <div className="md:w-60 h-44 md:h-auto bg-gray-100/60 relative shrink-0 overflow-hidden border-b md:border-b-0 md:border-r border-gray-100">
                             <img
-                              src={project.image || "/placeholder-image.jpg"}
+                              src={project.image || "https://images.unsplash.com/photo-1518770660439-4636190af475?w=500"}
                               alt={project.title}
-                              className="h-36 object-contain group-hover:scale-105 transition-transform duration-300"
+                              onError={(e) => {
+                                e.target.onerror = null;
+                                e.target.src = "https://images.unsplash.com/photo-1518770660439-4636190af475?w=500";
+                              }}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                             {discountPercentage > 0 && (
                               <Badge className="absolute top-2.5 left-2.5 bg-red-500 text-white text-[10px] font-bold">

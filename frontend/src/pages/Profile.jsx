@@ -254,12 +254,11 @@ export default function Account() {
   const handleLogout = async () => {
     try {
       await api.post(`/api/auth/logout`, {});
-    } catch (err) {
-      console.error("Logout request failed:", err);
-    }
+    } catch (err) {}
     try {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      sessionStorage.clear();
     } catch (e) { }
     navigate("/auth/login");
   };

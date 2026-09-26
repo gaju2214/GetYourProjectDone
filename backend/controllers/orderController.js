@@ -56,59 +56,105 @@ exports.addOrder = async (req, res) => {
 };
 
 exports.placeOrder = async (req, res) => {
-  const { user_id } = req.body;
+  const userId = req.user?.id || req.user?.userId || req.body.user_id;
+  if (!userId) {
+    return res.status(401).json({ success: false, error: "Unauthorized: User must be logged in" });
+  }
 
   try {
     const cartItems = await CartItem.findAll({
-      where: { user_id },
-      include: Project,
+      where: { userId },
+      include: [{ model: Project }, { model: EngineeringKit }],
     });
 
     if (cartItems.length === 0) {
-      return res.status(400).json({ error: "Cart is empty" });
+      return res.status(400).json({ success: false, error: "Cart is empty" });
     }
 
-    const totalAmount = cartItems.reduce(
-      (sum, item) => sum + item.quantity * item.Project.price,
-      0
-    );
+    const validatedItems = [];
+    let authoritativeSubtotal = 0;
+
+    for (const item of cartItems) {
+      const isKit = item.itemType === 'engineering_kit' || !!item.engineeringKitId;
+      const source = isKit ? item.EngineeringKit : item.Project;
+      const price = Number(source?.price) || 0;
+      const quantity = Math.max(1, Number(item.quantity) || 1);
+      const itemSubtotal = price * quantity;
+
+      authoritativeSubtotal += itemSubtotal;
+      validatedItems.push({
+        itemType: isKit ? 'engineering_kit' : 'project',
+        projectId: isKit ? null : item.projectId,
+        engineeringKitId: isKit ? item.engineeringKitId : null,
+        quantity,
+        price,
+        title: source?.title || 'Product Item',
+      });
+    }
+
+    const gstRate = 0.18;
+    const gst = Math.round(authoritativeSubtotal * gstRate);
+    const deliveryCharge = authoritativeSubtotal > 2000 ? 0 : 99;
+    const totalAmount = authoritativeSubtotal + gst + deliveryCharge;
 
     const orderId = generateOrderId();
 
     const order = await Order.create({
-      user_id,
+      user_id: userId,
       totalAmount,
-      orderId: orderId,
+      orderId,
       status: "pending",
-      paymentStatus: "initiated"
+      paymentStatus: "initiated",
+      paymentMethod: req.body.paymentMethod || "cod",
+      mobile: req.body.mobile || "0000000000",
+      customerName: req.body.customerName || "Customer",
+      shippingAddress: req.body.shippingAddress || "Default Shipping Address",
+      address: req.body.address || "",
+      city: req.body.city || "",
+      pincode: req.body.pincode || "",
+      state: req.body.state || "",
+      country: req.body.country || "India",
+      quantity: validatedItems.reduce((sum, i) => sum + i.quantity, 0).toString(),
     });
 
-    for (const item of cartItems) {
+    for (const item of validatedItems) {
       await OrderItem.create({
         orderId: order.orderId,
+        itemType: item.itemType,
         projectId: item.projectId,
+        engineeringKitId: item.engineeringKitId,
         quantity: item.quantity,
         price: item.price,
       });
     }
 
-    await CartItem.destroy({ where: { user_id } });
+    // Clear cart after placing cart order
+    await CartItem.destroy({ where: { userId } });
 
     res.status(201).json({
+      success: true,
       message: "Order placed successfully",
       orderId: order.orderId,
-      order: order
+      order,
+      subtotal: authoritativeSubtotal,
+      gst,
+      deliveryCharge,
+      totalAmount,
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Order failed" });
+    console.error('placeOrder error:', err);
+    res.status(500).json({ success: false, error: "Order failed", details: err.message });
   }
 };
 
 exports.createOrder = async (req, res) => {
   try {
+    const userId = req.user?.id || req.user?.userId || req.body.user_id;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: "Unauthorized: User must be logged in" });
+    }
+
     const {
-      user_id,
       mobile,
       customerName,
       productId,
@@ -119,7 +165,6 @@ exports.createOrder = async (req, res) => {
       state,
       country,
       paymentMethod,
-      totalAmount,
       quantity,
     } = req.body;
 
@@ -127,20 +172,20 @@ exports.createOrder = async (req, res) => {
 
     const newOrder = await Order.create({
       orderId,
-      user_id,
-      mobile,
-      customerName,
+      user_id: userId,
+      mobile: mobile || "0000000000",
+      customerName: customerName || "Customer",
       productId,
-      shippingAddress,
+      shippingAddress: shippingAddress || address || "Default Address",
       address,
       city,
       pincode,
       state,
       country,
-      paymentMethod,
-      totalAmount,
+      paymentMethod: paymentMethod || "cod",
+      totalAmount: req.body.totalAmount || 0,
       status: "pending",
-      quantity,
+      quantity: quantity || 1,
       paymentStatus: paymentMethod === "cod" ? "pending" : "initiated",
     });
 
@@ -149,147 +194,182 @@ exports.createOrder = async (req, res) => {
       order: newOrder, 
       orderId: orderId 
     });
-    
-
   } catch (error) {
     console.error("Error creating order:", error);
-    res.status(500).json({ error: "Failed to create order" });
+    res.status(500).json({ success: false, error: "Failed to create order" });
   }
 };
 
-
 exports.createOrderWithShipping = async (req, res) => {
   try {
+    const userId = req.user?.id || req.user?.userId || req.body.user_id;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: "Unauthorized: Please log in to complete your order."
+      });
+    }
+
     const {
-      user_id,
       mobile,
       customerName,
-      productId,
       shippingAddress,
       address,
       city,
       pincode,
       state,
-      country,
-      paymentMethod,
-      totalAmount,
+      country = "India",
+      paymentMethod = "cod",
+      cartItems,
+      productId,
+      engineeringKitId,
+      itemType,
       quantity,
       profile,
-      cartItems
+      isBuyNow = false,
     } = req.body;
 
-    // Validate required fields
-    if (!user_id || !mobile || !customerName || !totalAmount) {
+    // Validate customer contact
+    if (!mobile || !customerName) {
       return res.status(400).json({
         success: false,
-        error: "Missing required fields: user_id, mobile, customerName, totalAmount"
+        error: "Customer name and mobile number are required."
       });
     }
 
-    console.log('📍 Order address data received:', {
-      address, city, pincode, state, country,
-      profile_address: profile?.address,
-      profile_city: profile?.city,
-      profile_pincode: profile?.pincode,
-      profile_state: profile?.state,
-      profile_country: profile?.country,
-      shippingAddress,
-    });
-    
-    console.log('📦 Full request body:', JSON.stringify(req.body, null, 2));
+    // Determine items to purchase
+    let itemsToProcess = [];
+    if (cartItems && Array.isArray(cartItems) && cartItems.length > 0) {
+      itemsToProcess = cartItems;
+    } else if (productId || engineeringKitId) {
+      itemsToProcess = [{
+        productId: productId || engineeringKitId,
+        engineeringKitId: engineeringKitId || (itemType === 'engineering_kit' ? productId : null),
+        projectId: itemType !== 'engineering_kit' && !engineeringKitId ? productId : null,
+        itemType: itemType || (engineeringKitId ? 'engineering_kit' : 'project'),
+        quantity: quantity || 1,
+      }];
+    }
 
-    // Check for duplicate orders (last 5 minutes)
-    const existingOrder = await Order.findOne({
-      where: {
-        user_id,
-        totalAmount: {
-          [Op.between]: [
-            Math.floor(totalAmount * 0.95),
-            Math.ceil(totalAmount * 1.05)
-          ]
-        },
-        paymentMethod,
-        status: { [Op.in]: ['pending', 'confirmed', 'shipping_pending'] },
-        createdAt: { [Op.gte]: new Date(Date.now() - 5 * 60 * 1000) }
-      },
-      order: [['createdAt', 'DESC']]
-    });
-
-    if (existingOrder) {
-      return res.status(200).json({
-        success: true,
-        message: "Similar order already exists",
-        order: existingOrder,
-        orderId: existingOrder.orderId,
-        shiprocketOrderId: existingOrder.shiprocket_order_id || null,
-        isDuplicate: true
+    if (itemsToProcess.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "No products specified for this order."
       });
     }
 
-    // Generate order ID and create order in DB
-    const orderId = generateOrderId();
-    
-    // Try to fill in address fields from user profile if not provided in payload
-    let finalAddress = address || (profile && profile.address) || null;
-    let finalCity = city || (profile && profile.city) || null;
-    let finalPincode = pincode || (profile && profile.pincode) || null;
-    let finalState = state || (profile && profile.state) || null;
-    let finalCountry = country || (profile && profile.country) || null;
-    
-    // If still not available, try to fetch from User table
-    if (user_id && (!finalAddress || !finalCity)) {
+    // Authoritative Database Price & Product Verification
+    const validatedItems = [];
+    let authoritativeSubtotal = 0;
+
+    for (const item of itemsToProcess) {
+      const isKit = item.itemType === 'engineering_kit' || !!item.engineeringKitId;
+      const targetId = isKit
+        ? (item.engineeringKitId || item.productId || item.id)
+        : (item.projectId || item.productId || item.id);
+
+      const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
+
+      let productRecord = null;
+      if (isKit) {
+        productRecord = await EngineeringKit.findByPk(targetId);
+      } else {
+        productRecord = await Project.findByPk(targetId);
+      }
+
+      if (!productRecord) {
+        return res.status(404).json({
+          success: false,
+          error: `Product ID ${targetId} (${isKit ? 'Engineering Kit' : 'DIY Project'}) was not found in the database.`,
+        });
+      }
+
+      const authoritativeUnitPrice = Number(productRecord.price) || 0;
+      const lineSubtotal = authoritativeUnitPrice * qty;
+      authoritativeSubtotal += lineSubtotal;
+
+      validatedItems.push({
+        itemType: isKit ? 'engineering_kit' : 'project',
+        projectId: isKit ? null : productRecord.id,
+        engineeringKitId: isKit ? productRecord.id : null,
+        quantity: qty,
+        price: authoritativeUnitPrice,
+        title: productRecord.title || (isKit ? 'Engineering Kit' : 'DIY Project'),
+        image: productRecord.image || null,
+        lineSubtotal,
+      });
+    }
+
+    // Authoritative Financial Calculations
+    const gstRate = 0.18; // 18% GST standard
+    const authoritativeGst = Math.round(authoritativeSubtotal * gstRate);
+    const authoritativeDelivery = authoritativeSubtotal > 2000 ? 0 : 99;
+    const authoritativeFinalTotal = authoritativeSubtotal + authoritativeGst + authoritativeDelivery;
+    const totalQuantity = validatedItems.reduce((sum, i) => sum + i.quantity, 0);
+
+    // Address resolution
+    let finalAddress = address || shippingAddress || profile?.address || null;
+    let finalCity = city || profile?.city || null;
+    let finalPincode = pincode || profile?.pincode || null;
+    let finalState = state || profile?.state || null;
+    let finalCountry = country || profile?.country || "India";
+
+    if (!finalAddress || !finalCity) {
       try {
-        const userRecord = await User.findByPk(user_id);
+        const userRecord = await User.findByPk(userId);
         if (userRecord) {
           finalAddress = finalAddress || userRecord.address || null;
           finalCity = finalCity || userRecord.city || null;
           finalPincode = finalPincode || userRecord.pincode || null;
           finalState = finalState || userRecord.state || null;
-          finalCountry = finalCountry || userRecord.country || null;
-          console.log('✅ Fetched user address from DB:', {finalAddress, finalCity, finalPincode, finalState, finalCountry});
         }
       } catch (e) {
-        console.warn('Could not fetch user record for address', e.message);
+        console.warn('Could not fetch user record for address fallback', e.message);
       }
     }
-    
+
+    const orderId = generateOrderId();
+
+    // Create Order in Database
     const newOrder = await Order.create({
       orderId,
-      user_id,
+      user_id: userId,
       mobile,
       customerName,
-      productId,
-      shippingAddress,
+      productId: validatedItems[0]?.projectId ? String(validatedItems[0].projectId) : (validatedItems[0]?.engineeringKitId ? String(validatedItems[0].engineeringKitId) : null),
+      shippingAddress: finalAddress || "Standard Delivery",
       address: finalAddress,
       city: finalCity,
       pincode: finalPincode,
       state: finalState,
       country: finalCountry,
       paymentMethod,
-      totalAmount,
+      totalAmount: authoritativeFinalTotal,
       status: "pending",
-      quantity,
+      quantity: totalQuantity.toString(),
       paymentStatus: paymentMethod === "cod" ? "pending" : "initiated",
       shiprocket_order_id: null,
     });
 
-    // ✅ CREATE ORDER ITEMS - This was missing!
-    if (cartItems && cartItems.length > 0) {
-      for (const item of cartItems) {
-        const isEngineeringKit = item.itemType === 'engineering_kit' || !!item.engineeringKitId;
-        await OrderItem.create({
-          orderId: newOrder.orderId,
-          itemType: isEngineeringKit ? 'engineering_kit' : 'project',
-          projectId: isEngineeringKit ? null : (item.projectId || item.id),
-          engineeringKitId: isEngineeringKit ? (item.engineeringKitId || item.id) : null,
-          quantity: item.quantity || 1,
-          price: item.price || 0
-        });
-      }
-      console.log(`✅ Created ${cartItems.length} order items for order ${orderId}`);
+    // Create OrderItems in Database
+    for (const item of validatedItems) {
+      await OrderItem.create({
+        orderId: newOrder.orderId,
+        itemType: item.itemType,
+        projectId: item.projectId,
+        engineeringKitId: item.engineeringKitId,
+        quantity: item.quantity,
+        price: item.price,
+      });
     }
 
-    // Direct Shiprocket integration
+    // If this was a Cart Checkout (not Buy Now), clear the user's cart in DB
+    if (!isBuyNow) {
+      await CartItem.destroy({ where: { userId } });
+      console.log(`🧹 Cleared cart for user ${userId} after successful cart checkout.`);
+    }
+
+    // Shiprocket Integration (Graceful)
     let shiprocketData = null;
     try {
       const shiprocketController = require('./shiprocketController');
@@ -300,28 +380,28 @@ exports.createOrderWithShipping = async (req, res) => {
           profile: profile || {
             name: customerName,
             lastname: "",
-            address: shippingAddress || "Default Address",
-            city: "Mumbai",
-            pincode: "400001",
-            state: "Maharashtra",
-            country: "India",
-            email: "customer@example.com",
-            phoneNumber: mobile
+            address: finalAddress || "Default Address",
+            city: finalCity || "Mumbai",
+            pincode: finalPincode || "400001",
+            state: finalState || "Maharashtra",
+            country: finalCountry || "India",
+            email: req.user?.email || "customer@example.com",
+            phoneNumber: mobile,
           },
-          cartItems: cartItems || [{
-            title: `Product for ${customerName}`,
-            projectId: productId || `PROD-${orderId}`,
-            quantity: quantity || 1,
-            price: totalAmount || 1
-          }],
+          cartItems: validatedItems.map((v) => ({
+            title: v.title,
+            projectId: v.projectId || v.engineeringKitId || `PROD-${orderId}`,
+            quantity: v.quantity,
+            price: v.price,
+          })),
           paymentMethod,
-          total: totalAmount
-        }
+          total: authoritativeFinalTotal,
+        },
       };
 
       const mockRes = {
         json: (data) => { shiprocketData = data; },
-        status: () => mockRes
+        status: () => mockRes,
       };
 
       await shiprocketController.createShiprocketOrder(shiprocketReqData, mockRes);
@@ -329,46 +409,46 @@ exports.createOrderWithShipping = async (req, res) => {
       if (shiprocketData && shiprocketData.success) {
         await newOrder.update({
           status: "confirmed",
-          shiprocket_order_id: shiprocketData.shiprocket_order_id || shiprocketData.order_id
+          shiprocket_order_id: shiprocketData.shiprocket_order_id || shiprocketData.order_id,
         });
-
-        console.log("✅ Shiprocket order created:", shiprocketData.order_id);
 
         return res.status(201).json({
           success: true,
-          message: "Order created and shipped successfully",
+          message: "Order placed and shipping created successfully",
           order: newOrder,
           orderId,
+          subtotal: authoritativeSubtotal,
+          gst: authoritativeGst,
+          deliveryCharge: authoritativeDelivery,
+          totalAmount: authoritativeFinalTotal,
           shiprocketOrderId: shiprocketData.shiprocket_order_id || shiprocketData.order_id,
-          shiprocket: shiprocketData
         });
-      } else {
-        throw new Error("Shiprocket integration failed");
       }
     } catch (shiprocketError) {
-      console.error("❌ Shiprocket integration failed:", shiprocketError.message);
-
-      await newOrder.update({ status: "shipping_pending" });
-
-      return res.status(201).json({
-        success: true,
-        message: "Order created but shipping failed",
-        order: newOrder,
-        orderId,
-        warning: "Shiprocket integration failed, shipping will be processed manually",
-        shiprocket: shiprocketData || null
-      });
+      console.warn("⚠️ Shiprocket notification info:", shiprocketError.message);
+      // Order in DB was created successfully
     }
 
+    return res.status(201).json({
+      success: true,
+      message: "Order placed successfully",
+      order: newOrder,
+      orderId,
+      subtotal: authoritativeSubtotal,
+      gst: authoritativeGst,
+      deliveryCharge: authoritativeDelivery,
+      totalAmount: authoritativeFinalTotal,
+    });
   } catch (error) {
-    console.error("❌ Error creating order:", error.message);
+    console.error("❌ Error creating order with shipping:", error);
     return res.status(500).json({
       success: false,
-      error: "Failed to create order",
-      details: error.message
+      error: "Failed to place order",
+      details: error.message,
     });
   }
 };
+
 
 
   
@@ -487,6 +567,188 @@ exports.getOrdersByUser = async (req, res) => {
       error: err.message,
       details: err.stack
     });
+  }
+};
+
+// ✅ Fetch detailed order with items, calculation & invoice metadata
+exports.getOrderByOrderId = async (req, res) => {
+  const { orderId } = req.params;
+  try {
+    const order = await Order.findOne({
+      where: {
+        [Op.or]: [
+          { orderId },
+          ...(isNaN(orderId) ? [] : [{ id: Number(orderId) }])
+        ]
+      },
+      include: [
+        {
+          model: OrderItem,
+          as: 'OrderItems',
+          include: [
+            { model: Project, as: 'Project' },
+            { model: EngineeringKit, as: 'EngineeringKit' }
+          ]
+        }
+      ]
+    });
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    const subtotal = order.OrderItems && order.OrderItems.length > 0
+      ? order.OrderItems.reduce((acc, item) => acc + (Number(item.price) * Number(item.quantity)), 0)
+      : (order.totalAmount ? Math.round(order.totalAmount / 1.18) : 0);
+    const gst = Math.round(subtotal * 0.18);
+    const delivery = subtotal > 2000 ? 0 : 99;
+
+    res.json({
+      success: true,
+      order,
+      invoice: {
+        invoiceNumber: `INV-${order.orderId}`,
+        invoiceDate: order.createdAt,
+        gstin: "27AABCU9603R1ZM",
+        pan: "AABCU9603R",
+        companyName: "Get Your Project Done (Engipro Technologies Pvt. Ltd.)",
+        companyAddress: "Innovation & Robotics Hub, Shivaji Nagar, Pune, Maharashtra - 411005",
+        companyEmail: "support@getyourprojectdone.in",
+        companyPhone: "+91 96994 56731",
+        supportWhatsApp: "+91 70300 23573",
+        subtotal,
+        gst,
+        cgst: Math.round(gst / 2),
+        sgst: Math.round(gst / 2),
+        deliveryCharge: delivery,
+        finalTotal: order.totalAmount || (subtotal + gst + delivery),
+        paymentMethod: order.paymentMethod,
+        paymentStatus: order.paymentStatus || 'paid',
+        customer: {
+          name: order.customerName,
+          mobile: order.mobile,
+          address: order.address || order.shippingAddress,
+          city: order.city,
+          state: order.state,
+          pincode: order.pincode,
+          country: order.country || "India"
+        }
+      }
+    });
+  } catch (err) {
+    console.error('Error fetching order by orderId:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+};
+
+// ✅ Live Product / Order Tracking API
+exports.trackOrder = async (req, res) => {
+  const { orderId } = req.params;
+  try {
+    const order = await Order.findOne({
+      where: {
+        [Op.or]: [
+          { orderId },
+          ...(isNaN(orderId) ? [] : [{ id: Number(orderId) }])
+        ]
+      },
+      include: [
+        {
+          model: OrderItem,
+          as: 'OrderItems',
+          include: [
+            { model: Project, as: 'Project' },
+            { model: EngineeringKit, as: 'EngineeringKit' }
+          ]
+        }
+      ]
+    });
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'No shipment found with this Order ID' });
+    }
+
+    const orderDate = new Date(order.createdAt);
+    const estDelivery = new Date(orderDate.getTime() + 4 * 24 * 60 * 60 * 1000);
+    const statusNormalized = (order.status || 'pending').toLowerCase();
+
+    const milestones = [
+      {
+        step: 1,
+        title: "Order Placed & Verified",
+        description: "Order confirmed and entered into fulfillment queue",
+        time: orderDate.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }),
+        completed: true,
+        current: statusNormalized === "pending" || statusNormalized === "confirmed",
+      },
+      {
+        step: 2,
+        title: "Quality Tested & Packed",
+        description: "Hardware microcontrollers, sensors & components tested at Pune Testing Hub",
+        time: ["processing", "shipped", "out_for_delivery", "delivered"].includes(statusNormalized) 
+          ? new Date(orderDate.getTime() + 12 * 3600 * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) 
+          : "Expected within 12-24 hours",
+        completed: ["processing", "shipped", "out_for_delivery", "delivered"].includes(statusNormalized),
+        current: statusNormalized === "processing",
+      },
+      {
+        step: 3,
+        title: "Dispatched with Courier",
+        description: "Handed over to Express Courier Partner (Shiprocket Express / BlueDart)",
+        time: ["shipped", "out_for_delivery", "delivered"].includes(statusNormalized)
+          ? new Date(orderDate.getTime() + 28 * 3600 * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+          : "Scheduled for next courier pickup",
+        completed: ["shipped", "out_for_delivery", "delivered"].includes(statusNormalized),
+        current: statusNormalized === "shipped",
+      },
+      {
+        step: 4,
+        title: "Out for Delivery",
+        description: `Shipment arrived at ${order.city || 'destination'} sorting hub. Delivery executive assigned.`,
+        time: ["out_for_delivery", "delivered"].includes(statusNormalized)
+          ? new Date(orderDate.getTime() + 72 * 3600 * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+          : "Expected soon",
+        completed: ["out_for_delivery", "delivered"].includes(statusNormalized),
+        current: statusNormalized === "out_for_delivery",
+      },
+      {
+        step: 5,
+        title: "Delivered",
+        description: `Package securely delivered to ${order.customerName}`,
+        time: statusNormalized === "delivered" 
+          ? new Date(orderDate.getTime() + 96 * 3600 * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+          : estDelivery.toLocaleDateString("en-IN", { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
+        completed: statusNormalized === "delivered",
+        current: false,
+      }
+    ];
+
+    res.json({
+      success: true,
+      orderId: order.orderId,
+      status: order.status,
+      courierPartner: "Shiprocket Express (BlueDart / Delhivery Surface)",
+      awbNumber: order.shiprocket_order_id ? `SR${order.shiprocket_order_id}` : `AWB${order.orderId.replace(/\D/g, '').slice(-8)}IN`,
+      estimatedDelivery: estDelivery.toLocaleDateString("en-IN", { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
+      origin: "Engipro Logistics Hub, Pune, Maharashtra - 411005",
+      destination: `${order.city || 'Destination City'}, ${order.state || 'India'} - ${order.pincode || ''}`,
+      recipientName: order.customerName,
+      recipientPhone: order.mobile,
+      milestones,
+      items: (order.OrderItems || []).map(oi => ({
+        id: oi.id,
+        title: oi.Project?.title || oi.EngineeringKit?.title || `Item #${oi.id}`,
+        quantity: oi.quantity,
+        price: oi.price,
+        image: oi.Project?.image || oi.EngineeringKit?.image || null
+      })),
+      totalAmount: order.totalAmount,
+      paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus
+    });
+  } catch (err) {
+    console.error('Error tracking order:', err);
+    res.status(500).json({ success: false, error: err.message });
   }
 };
 exports.updateShiprocketOrder = async (req, res) => {

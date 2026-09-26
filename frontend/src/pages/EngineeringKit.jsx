@@ -40,8 +40,18 @@ export default function EngineeringKit() {
 
         // Fetch all engineering kits
         const projRes = await api.get("/api/engineering-kits?limit=1000");
-        setProjects(projRes.data.data || []);
-        setFilteredProjects(projRes.data.data || []);
+        const loadedProjects = projRes.data.data || [];
+        setProjects(loadedProjects);
+
+        // Auto-select subcategory if passed in query param
+        const searchParams = new URLSearchParams(window.location.search);
+        const subParam = searchParams.get("subcategoryId");
+        if (subParam) {
+          const subId = parseInt(subParam, 10);
+          if (!isNaN(subId)) {
+            setSelectedSubcategories([subId]);
+          }
+        }
       } catch (err) {
         console.error("Error loading Engineering Kit catalog data:", err);
         setError("Failed to load products. Please try again later.");

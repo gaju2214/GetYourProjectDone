@@ -4,21 +4,34 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "../components/ui/Botton";
 import { Badge } from "../components/ui/Badge";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/Sheet";
-import { Menu, ShoppingCart, User, Search, Home, MessageCircle, Cpu, Hammer, Wifi } from "lucide-react";
+import { Menu, ShoppingCart, User, Search, Home, MessageCircle, Cpu, Hammer, Wifi, LogOut, PackageCheck, ChevronDown, CheckCircle2, Truck } from "lucide-react";
 import EngiProNetwork from "./EngiproNetwork";
 import api from "../api";
+
+import { useCart } from "../context/CartContext";
+import { useAuth } from "../context/AuthContext";
 
 const Navigation = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isNetworkOpen, setIsNetworkOpen] = useState(false);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [activeNav, setActiveNav] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearch, setShowSearch] = useState(false);
   const [hasShadow, setHasShadow] = useState(false);
-  const [user, setUser] = useState(null);
-  const [cartCount, setCartCount] = useState(0);
+
+  const { user, isLoggedIn, logout } = useAuth();
+  const { state: cartState, cartCount: contextCartCount } = useCart();
+
+  const cartCount =
+    typeof contextCartCount === "number"
+      ? contextCartCount
+      : (Array.isArray(cartState?.items)
+          ? cartState.items.reduce((sum, item) => sum + (Math.max(1, Number(item.quantity) || 1)), 0)
+          : (Number(cartState?.itemCount) || 0));
 
   const searchRef = useRef();
+  const userMenuRef = useRef();
   const navigate = useNavigate();
 
   const handleSearch = () => {
@@ -32,26 +45,15 @@ const Navigation = () => {
     if (e.key === "Enter") handleSearch();
   };
 
-  // Auth check + cart count
+  // Close user dropdown when clicked outside
   useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        const res = await api.get("/api/protected/checkAuth");
-        if (res.data?.success === true && res.data?.status === 200) {
-          setUser(res.data.user);
-          const cartRes = await api.get(`/api/cart/${res.data.user.userId}`);
-          const quantity = cartRes.data.reduce((sum, item) => sum + item.quantity, 0);
-          setCartCount(quantity);
-        } else {
-          setUser(null);
-          setCartCount(0);
-        }
-      } catch {
-        setUser(null);
-        setCartCount(0);
+    const handleClickOutside = (e) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setIsUserMenuOpen(false);
       }
     };
-    checkAuth();
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   // Shadow on scroll
@@ -62,17 +64,9 @@ const Navigation = () => {
   }, []);
 
   const handleLogout = async () => {
-    try {
-      await api.post('/api/auth/logout', {});
-    } catch (err) {
-      // ignore errors during logout request
-    }
-    try {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-    } catch (e) { }
-    setUser(null);
-    setCartCount(0);
+    setIsUserMenuOpen(false);
+    setIsMenuOpen(false);
+    await logout();
     navigate('/auth/login');
   };
 
@@ -113,6 +107,13 @@ const Navigation = () => {
               <Hammer className="w-3 h-3 text-orange-400 shrink-0" />
               <span className="inline sm:hidden">DIY</span>
               <span className="hidden sm:inline">DIY Project Kits</span>
+            </Link>
+            
+            <span className="text-gray-800">|</span>
+
+            <Link to="/track-order" className="flex items-center gap-1 hover:text-[#fb7b02] transition-colors">
+              <Truck className="w-3 h-3 text-green-400 shrink-0" />
+              <span className="hidden sm:inline">Track Order</span>
             </Link>
             
             <span className="text-gray-800">|</span>
@@ -199,17 +200,85 @@ const Navigation = () => {
               </Link>
 
               {/* User Account / Profile */}
-              <Link
-                to={user ? "/account" : "/auth/login"}
-                className="flex items-center space-x-1 p-2 text-gray-700 hover:text-[#003e8b] hover:bg-gray-50 rounded-full transition-all"
-              >
-                <User className="h-6 w-6" />
-                {user && (
-                  <span className="hidden lg:inline text-xs font-semibold text-gray-600 max-w-[80px] truncate">
-                    {user.name || "Account"}
-                  </span>
-                )}
-              </Link>
+              {user ? (
+                <div className="relative" ref={userMenuRef}>
+                  <button
+                    onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                    className="flex items-center space-x-1.5 p-2 text-gray-700 hover:text-[#003e8b] hover:bg-gray-50 rounded-full transition-all border-0 bg-transparent cursor-pointer"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-blue-100 text-[#003e8b] flex items-center justify-center font-bold text-xs">
+                      {user.name ? user.name.charAt(0).toUpperCase() : <User className="h-4 w-4" />}
+                    </div>
+                    <span className="hidden lg:inline text-xs font-semibold text-gray-700 max-w-[90px] truncate text-left">
+                      {user.name || "Account"}
+                    </span>
+                    <ChevronDown className="hidden lg:inline w-3 h-3 text-gray-400" />
+                  </button>
+
+                  {/* Desktop Dropdown */}
+                  <AnimatePresence>
+                    {isUserMenuOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                        transition={{ duration: 0.15 }}
+                        className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-50 overflow-hidden"
+                      >
+                        <div className="px-4 py-3 border-b border-gray-100 bg-gray-50/50">
+                          <p className="text-xs font-bold text-gray-800 truncate">
+                            {user.name ? `${user.name} ${user.lastname || ""}`.trim() : "Welcome"}
+                          </p>
+                          <p className="text-[11px] text-gray-400 truncate mt-0.5">
+                            {user.email || user.phoneNumber || "Verified User"}
+                          </p>
+                        </div>
+
+                        <div className="py-1">
+                          <Link
+                            to="/account"
+                            onClick={() => setIsUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-blue-50 hover:text-[#003e8b] transition-colors"
+                          >
+                            <User className="w-3.5 h-3.5 text-gray-400" /> My Profile & Address
+                          </Link>
+                          <Link
+                            to="/orders"
+                            onClick={() => setIsUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-blue-50 hover:text-[#003e8b] transition-colors"
+                          >
+                            <PackageCheck className="w-3.5 h-3.5 text-gray-400" /> My Orders
+                          </Link>
+                          <Link
+                            to="/track-order"
+                            onClick={() => setIsUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-blue-50 hover:text-[#003e8b] transition-colors"
+                          >
+                            <Truck className="w-3.5 h-3.5 text-[#fb7b02]" /> Track Live Shipment
+                          </Link>
+                        </div>
+
+                        <div className="border-t border-gray-100 pt-1">
+                          <button
+                            onClick={handleLogout}
+                            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-red-600 hover:bg-red-50 transition-colors border-0 bg-transparent text-left cursor-pointer"
+                          >
+                            <LogOut className="w-3.5 h-3.5 text-red-500" /> Logout
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              ) : (
+                <Link
+                  to="/auth/login"
+                  className="flex items-center space-x-1.5 p-2 text-gray-700 hover:text-[#003e8b] hover:bg-gray-50 rounded-full transition-all"
+                >
+                  <User className="h-6 w-6" />
+                  <span className="hidden lg:inline text-xs font-semibold text-gray-700">Login</span>
+                </Link>
+              )}
 
               {/* Menu Hamburger */}
               <Sheet open={isMenuOpen} onOpenChange={setIsMenuOpen}>
@@ -264,9 +333,14 @@ const Navigation = () => {
                         <Link
                           to="/cart"
                           onClick={() => setIsMenuOpen(false)}
-                          className="hover:text-[#003e8b] transition-colors py-2 border-b border-gray-50"
+                          className="flex items-center justify-between hover:text-[#003e8b] transition-colors py-2 border-b border-gray-50"
                         >
-                          Cart
+                          <span>Cart</span>
+                          {cartCount > 0 && (
+                            <span className="bg-[#003e8b] text-white text-[11px] font-bold px-2 py-0.5 rounded-full">
+                              {cartCount}
+                            </span>
+                          )}
                         </Link>
                         <a
                           href="https://getyourprojectdone.in/iot_platform/"

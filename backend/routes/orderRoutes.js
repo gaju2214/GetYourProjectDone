@@ -4,15 +4,17 @@ const orderController = require("../controllers/orderController");
 const authenticateUser = require('../middleware/auth');
 const axios = require('axios');
 
-// Your existing routes
-router.post("/add", orderController.addOrder);
-router.post("/place", orderController.placeOrder);
-router.get("/user/:user_id", orderController.getOrdersByUser);
-router.post("/", orderController.createOrder);
+// User order routes with authentication
+router.post("/add", authenticateUser, orderController.addOrder);
+router.post("/place", authenticateUser, orderController.placeOrder);
+router.get("/user/:user_id", authenticateUser, orderController.getOrdersByUser);
+router.post("/", authenticateUser, orderController.createOrder);
 router.get("/", orderController.getAllOrders);
 router.put("/:id", orderController.updateOrderStatus);
-router.post('/create-with-shipping', orderController.createOrderWithShipping);
+router.post('/create-with-shipping', authenticateUser, orderController.createOrderWithShipping);
 router.post('/:orderId/cancel', authenticateUser, orderController.cancelOrder);
+router.get('/detail/:orderId', orderController.getOrderByOrderId);
+router.get('/track/:orderId', orderController.trackOrder);
 
 
 // ✅ Fix: Add the missing tracking routes

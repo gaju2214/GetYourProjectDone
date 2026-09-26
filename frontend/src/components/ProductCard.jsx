@@ -5,7 +5,6 @@ import { Badge } from "./ui/Badge";
 import { Star, ShoppingCart, Check, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../context/CartContext";
-import axios from "axios";
 import api from "../api";
 import { useAuth } from "../context/AuthContext";
 
@@ -20,10 +19,9 @@ export function ProductCard({ product }) {
   const [otpSent, setOtpSent] = useState(false);
   const [userId, setUserId] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
-  const { dispatch } = useCart();
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  
+  const { dispatch, addToCart } = useCart();
+  const { user: authUser, isLoggedIn, login } = useAuth();
   const navigate = useNavigate();
   const [randomRating, setRandomRating] = useState(0);
 
@@ -31,30 +29,9 @@ export function ProductCard({ product }) {
   const [globalDiscount, setGlobalDiscount] = useState(null);
   const [discountLoading, setDiscountLoading] = useState(true);
 
-  // Check auth on mount
   useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        const res = await api.get("/api/protected/checkAuth");
-        if (res.data?.success === true && res.data?.status === 200) {
-          setUser(res.data.user);
-          setIsAuthenticated(true);
-        } else {
-          setUser(null);
-          setIsAuthenticated(false);
-        }
-      } catch (error) {
-        console.error("Authentication check failed:", error);
-        setUser(null);
-        setIsAuthenticated(false);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     const rating = (Math.random() * 0.9 + 4.0).toFixed(1);
     setRandomRating(rating);
-    checkAuth();
   }, []);
 
   // Fetch global discount from backend
@@ -68,15 +45,12 @@ export function ProductCard({ product }) {
         }
       } catch (error) {
         console.error('Failed to fetch global discount:', error);
-        // Don't show error to user, just continue with fallback
       } finally {
         setDiscountLoading(false);
       }
     };
 
     fetchGlobalDiscount();
-
-    // Refresh discount every 2 minutes for real-time updates
     const interval = setInterval(fetchGlobalDiscount, 2 * 60 * 1000);
     return () => clearInterval(interval);
   }, []);
@@ -127,8 +101,7 @@ export function ProductCard({ product }) {
         otp,
       });
 
-      localStorage.setItem("token", res.data.token);
-      localStorage.setItem("user", JSON.stringify(res.data.user));
+      login(res.data.user, res.data.token);
 
       // Now add to cart
       await handleAddToCartAfterAuth(res.data.user.id);
@@ -146,82 +119,33 @@ export function ProductCard({ product }) {
     }
   };
 
-  const handleAddToCartAfterAuth = async (userId) => {
+  const handleAddToCartAfterAuth = async () => {
+    setIsAdding(true);
     try {
-      const cartItem = {
-        userId: userId,
-        projectId: product.id,
-        quantity: 1,
-      };
-
-      // Get token from localStorage
-      const token = localStorage.getItem("token");
-
-      const response = await api.post("/api/cart/add", cartItem, {
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}` // Include the token
-        },
-        withCredentials: true,
-      });
-
-      if (response.status === 200 || response.status === 201) {
-        dispatch({ type: "ADD_ITEM", payload: product });
-        setIsAdded(true);
-        setTimeout(() => setIsAdded(false), 2000);
-      }
+      await addToCart(
+        product,
+        1,
+        product.engineeringKitId ? "engineering_kit" : "project"
+      );
+      setIsAdded(true);
+      setTimeout(() => setIsAdded(false), 2000);
     } catch (error) {
       console.error("Error adding to cart:", error);
-      throw error;
-    }
-  };
-
-  const handleAddToCart = async () => {
-    if (!user || !isAuthenticated) {
-      setShowOtpModal(true);
-      return;
-    }
-
-    console.log("User object:", user);
-
-    try {
-      const cartItem = {
-        userId: user.userId,
-        projectId: product.id,
-        quantity: 1,
-      };
-
-      setIsAdding(true);
-      console.log("Cart item payload:", cartItem);
-
-      const response = await api.post("/api/cart/add", cartItem, {
-        headers: { "Content-Type": "application/json" },
-        withCredentials: true,
-      });
-
-      console.log("Cart add response:", response.data);
-
-      if (response.status === 200 || response.status === 201) {
-        dispatch({ type: "ADD_ITEM", payload: product });
-        setIsAdded(true);
-        setTimeout(() => {
-          setIsAdded(false);
-        }, 2000);
-        alert("✅ Item added to cart!");
-      } else {
-        alert("❌ Failed to add item to cart.");
-      }
-    } catch (error) {
-      if (error.response) {
-        console.error("Error adding to cart:", error.response.data);
-        alert("⚠️ Error: " + JSON.stringify(error.response.data));
-      } else {
-        console.error("Error adding to cart:", error.message);
-        alert("⚠️ Something went wrong.");
-      }
     } finally {
       setIsAdding(false);
     }
+  };
+
+  const handleAddToCart = (e) => {
+    if (e) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    if (!isLoggedIn) {
+      setShowOtpModal(true);
+      return;
+    }
+    handleAddToCartAfterAuth();
   };
 
   // Enhanced discount calculation with backend integration
@@ -230,9 +154,7 @@ export function ProductCard({ product }) {
       return null;
     }
 
-    // Use backend discount if available and active
     if (globalDiscount && globalDiscount.isActive && !discountLoading) {
-      // Check if discount is currently valid (time-based)
       const now = new Date();
       const startDate = globalDiscount.startDate ? new Date(globalDiscount.startDate) : null;
       const endDate = globalDiscount.endDate ? new Date(globalDiscount.endDate) : null;
@@ -241,7 +163,6 @@ export function ProductCard({ product }) {
 
       if (isTimeValid) {
         const discountPercentage = parseFloat(globalDiscount.discountValue) || 0;
-        // Calculate what the original price should be based on backend discount
         const calculatedOriginalPrice = Math.round(product.price / (1 - discountPercentage / 100));
 
         return {
@@ -255,7 +176,6 @@ export function ProductCard({ product }) {
       }
     }
 
-    // Fallback to calculated discount if no backend discount is active
     const originalPrice = product.originalPrice || Math.round(product.price / 0.6);
     const calculatedPercentage = Math.round(
       ((originalPrice - product.price) / originalPrice) * 100
@@ -286,14 +206,18 @@ export function ProductCard({ product }) {
   return (
     <>
       <Card className="group bg-white border border-gray-100 hover:border-gray-200 rounded-lg shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between overflow-hidden h-full">
-        <Link to={`/projects/${product.slug}`} className="flex-1 flex flex-col">
+        <Link to={`/projects/${product.slug || product.id}`} className="flex-1 flex flex-col">
           <CardContent className="p-0 flex-1 flex flex-col">
-            <div className="relative overflow-hidden bg-gray-50 aspect-video flex items-center justify-center p-4 border-b border-gray-100 shrink-0">
+            <div className="relative overflow-hidden bg-gray-100/60 aspect-[16/10] flex items-center justify-center border-b border-gray-100 shrink-0">
               <img
-                src={product.image || '/placeholder-image.jpg'}
+                src={product.image || 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=500'}
                 alt={product.title}
                 loading="lazy"
-                className="max-h-48 max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
+                onError={(e) => {
+                  e.target.onerror = null;
+                  e.target.src = "https://images.unsplash.com/photo-1518770660439-4636190af475?w=500";
+                }}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
 
               {/* Dynamic Discount Badge */}

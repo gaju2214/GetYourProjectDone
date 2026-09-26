@@ -38,11 +38,12 @@ export default function CategoryPage() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const activeSubcategoryName = subcategories.find(s => s.id === selectedSubcategoryId)?.name || "";
+  const activeSubcategoryName =
+    selectedSubcategoryId === "all"
+      ? "All Specializations"
+      : subcategories.find((s) => s.id === selectedSubcategoryId)?.name || "All Specializations";
 
   // Fetch subcategories using category slug
-
-
   useEffect(() => {
     const fetchSubcategoriesAndCategory = async () => {
       try {
@@ -62,34 +63,38 @@ export default function CategoryPage() {
           if (matchingSub) {
             setSelectedSubcategoryId(matchingSub.id);
           } else {
-            setSelectedSubcategoryId(subRes.data[0].id);
+            setSelectedSubcategoryId("all");
           }
+        } else {
+          setSelectedSubcategoryId("all");
         }
       } catch (err) {
         console.error("Failed to fetch category or subcategories", err);
+        setSelectedSubcategoryId("all");
       }
     };
 
     fetchSubcategoriesAndCategory();
   }, [category, subQuery]);
 
-
-
-  // Fetch products when a subcategory is selected
+  // Fetch products when a subcategory or "all" is selected
   useEffect(() => {
     const fetchProjects = async () => {
       if (!selectedSubcategoryId) return;
       try {
-        const res = await api.get(
-          `/api/projects/by-subcategory/${selectedSubcategoryId}`
-        );
+        let res;
+        if (selectedSubcategoryId === "all") {
+          res = await api.get(`/api/projects/by-category-slug/${category}`);
+        } else {
+          res = await api.get(`/api/projects/by-subcategory/${selectedSubcategoryId}`);
+        }
         setProducts(res.data);
       } catch (err) {
         console.error("Failed to fetch projects", err);
       }
     };
     fetchProjects();
-  }, [selectedSubcategoryId]);
+  }, [category, selectedSubcategoryId]);
 
   if (!subcategories.length) {
     return (
@@ -128,7 +133,6 @@ export default function CategoryPage() {
     );
   }
 
-
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50 py-8">
       <div className="max-w-7xl mx-auto px-4">
@@ -159,12 +163,30 @@ export default function CategoryPage() {
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
               className="w-full flex items-center justify-between px-4 py-2.5 bg-white border border-gray-200 hover:border-[#003e8b] rounded-xl shadow-sm text-xs sm:text-sm font-semibold text-gray-800 transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-100"
             >
-              <span>{activeSubcategoryName || "Select Specialization"}</span>
+              <span>{activeSubcategoryName}</span>
               <ChevronDown className={`w-4 h-4 text-gray-500 transition-transform duration-200 ${isDropdownOpen ? "rotate-180" : ""}`} />
             </button>
 
             {isDropdownOpen && (
               <div className="absolute left-0 right-0 mt-2 bg-white border border-gray-250 rounded-xl shadow-xl z-30 max-h-60 overflow-y-auto py-1.5 animate-slide-in">
+                {/* Option to show ALL projects */}
+                <button
+                  onClick={() => {
+                    setSelectedSubcategoryId("all");
+                    setIsDropdownOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-4 py-2.5 text-left text-xs sm:text-sm font-medium transition-colors cursor-pointer border-0 ${
+                    selectedSubcategoryId === "all"
+                      ? "bg-blue-50 text-[#003e8b] font-bold"
+                      : "bg-white text-gray-700 hover:bg-gray-50 hover:text-gray-900"
+                  }`}
+                >
+                  <span>All Specializations</span>
+                  {selectedSubcategoryId === "all" && (
+                    <Check className="w-4 h-4 text-[#003e8b]" />
+                  )}
+                </button>
+
                 {subcategories.map((sub) => (
                   <button
                     key={sub.id}

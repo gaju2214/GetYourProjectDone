@@ -5,17 +5,22 @@ const api = axios.create({
   withCredentials: true,
 });
 
-// Attach Authorization header with token from localStorage, if present
+// Attach Authorization header with token from localStorage, prioritizing user token for customer endpoints
 api.interceptors.request.use(
   (config) => {
     try {
-      const token = localStorage.getItem('adminToken') || localStorage.getItem('token');
-      if (token) {
+      const url = config.url || '';
+      const isAdminRoute = url.includes('/api/admin');
+      const token = isAdminRoute
+        ? (localStorage.getItem('adminToken') || localStorage.getItem('token'))
+        : (localStorage.getItem('token') || localStorage.getItem('adminToken'));
+
+      if (token && (!config.headers || !config.headers.Authorization)) {
         config.headers = config.headers || {};
         config.headers.Authorization = `Bearer ${token}`;
       }
     } catch (err) {
-      // Ignore localStorage errors in environments where it's not available
+      // Ignore localStorage errors
     }
     return config;
   },
@@ -23,5 +28,3 @@ api.interceptors.request.use(
 );
 
 export default api;
-
-

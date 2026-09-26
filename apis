@@ -1,10 +1,17 @@
-http://localhost:5000/api/categories/add-category
-http://localhost:5000/api/categories/add-subcategory
-http://localhost:5000/api/projects/add
-http://localhost:5000/api/orders/place
-http://localhost:5000/api/cart/add
-http://localhost:5000/api/auth/login
-http://localhost:5000/api/auth/register
+
+https://www.getyourprojectdone.in/api/categories/add-category
+
+https://www.getyourprojectdone.in/api/categories/add-subcategory
+
+https://www.getyourprojectdone.in/api/projects/add
+
+https://www.getyourprojectdone.in/api/orders/place
+
+https://www.getyourprojectdone.in/api/cart/add
+
+https://www.getyourprojectdone.in/api/auth/login
+
+https://www.getyourprojectdone.in/api/auth/register
 
 
  curl -X POST https://getyourprojectdone.onrender.com/api/categories/create-subcategory   -H "Content-Type: application/json"   -d '{"categoryId":1,"name":"secc Subcategory"}'

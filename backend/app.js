@@ -86,6 +86,8 @@ app.use(
 app.use(passport.initialize());
 app.use(cookieParser());
 
+const homeSectionRoutes = require("./routes/homeSectionRoutes");
+
 // Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/discounts", discountRoutes);
@@ -93,6 +95,7 @@ app.use("/api/categories", categoryRoutes);
 app.use("/api/subcategories", subcategoryRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/engineering-kits", engineeringKitRoutes);
+app.use("/api/home", homeSectionRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/payment", paymentRoutes); // ✅ Razorpay payment route

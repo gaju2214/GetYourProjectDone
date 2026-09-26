@@ -52,24 +52,55 @@ exports.getCategories = async (req, res) => {
   }
 };
 
-// Get Subcategories by category slug
+// Helper to normalize category slugs and aliases
+const getMatchingCategorySlugs = (slug) => {
+  const searchSlugs = [slug];
+  if (slug.endsWith('s')) {
+    searchSlugs.push(slug.slice(0, -1));
+  } else {
+    searchSlugs.push(slug + 's');
+  }
+
+  if (slug.includes('diy')) {
+    searchSlugs.push('diy-kits', 'diy-kit', 'diy-project-kits', 'diy-project-kit', 'diy-projects', 'diy-project');
+  }
+
+  if (slug.includes('engineering')) {
+    searchSlugs.push('engineering-kits', 'engineering-kit', 'engineering-projects', 'engineering-project');
+  }
+
+  if (slug.includes('component')) {
+    searchSlugs.push('components', 'component', 'electronic-components', 'hardware-components');
+  }
+
+  return [...new Set(searchSlugs)];
+};
+
+// Get Subcategories by category slug (supports singular/plural & alias category slugs)
 exports.getSubcategoriesByCategorySlug = async (req, res) => {
   const { slug } = req.params;
+  const { Op } = require('sequelize');
 
   try {
-    const category = await Category.findOne({ where: { slug } });
+    const searchSlugs = getMatchingCategorySlugs(slug);
 
-    if (!category) {
+    const categories = await Category.findAll({
+      where: { slug: { [Op.in]: searchSlugs } }
+    });
+
+    if (!categories || categories.length === 0) {
       return res.status(404).json({ error: 'Category not found' });
     }
 
+    const categoryIds = categories.map(c => c.id);
+
     const subcategories = await Subcategory.findAll({
-      where: { categoryId: category.id },
+      where: { categoryId: { [Op.in]: categoryIds } },
     });
 
     res.json(subcategories);
   } catch (err) {
-    console.error(err);
+    console.error('Error fetching subcategories by category slug:', err);
     res.status(500).json({ error: 'Failed to fetch subcategories by category slug' });
   }
 };
@@ -86,12 +117,17 @@ exports.getAllCategories = async (req, res) => {
   }
 };
 
-// Get Category by Slug
+// Get Category by Slug (supports singular/plural & alias slugs and includes subcategories)
 exports.getCategoryBySlug = async (req, res) => {
   const { slug } = req.params;
+  const { Op } = require('sequelize');
+
   try {
+    const searchSlugs = getMatchingCategorySlugs(slug);
+
     const category = await Category.findOne({
-      where: { slug }
+      where: { slug: { [Op.in]: searchSlugs } },
+      include: [{ model: Subcategory, as: 'subcategories' }]
     });
 
     if (!category) {
@@ -100,6 +136,7 @@ exports.getCategoryBySlug = async (req, res) => {
 
     res.json(category);
   } catch (err) {
+    console.error('Error fetching category by slug:', err);
     res.status(500).json({ error: 'Failed to fetch category by slug' });
   }
 };

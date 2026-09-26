@@ -310,7 +310,7 @@
 
 
 import React, { useState } from "react";
-import { useNavigate, Link, useSearchParams } from "react-router-dom";
+import { useNavigate, Link, useSearchParams, useLocation } from "react-router-dom";
 import { Button } from "../components/ui/Botton";
 import {
   Card,
@@ -322,6 +322,7 @@ import { Input } from "../components/ui/Input";
 import { Label } from "../components/ui/Label";
 import { Separator } from "../components/ui/Separator";
 import api from "../api";
+import { useAuth } from "../context/AuthContext";
 
 export default function LoginPage() {
   const [loading, setLoading] = useState(false);
@@ -331,7 +332,17 @@ export default function LoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [userId, setUserId] = useState(null);
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
+  const { login } = useAuth();
+
+  const getRedirectUrl = () => {
+    const fromLocation = location.state?.from?.pathname
+      ? location.state.from.pathname + (location.state.from.search || "")
+      : null;
+    const redirectParam = searchParams.get("redirect");
+    return fromLocation || redirectParam || "/account";
+  };
 
   // Check if coming from Google OAuth (needs OTP verification)
   const googleUserId = searchParams.get('userId');
@@ -386,13 +397,10 @@ export default function LoginPage() {
         otp,
       });
 
-      // Save token to localStorage
-      localStorage.setItem("token", res.data.token);
-      localStorage.setItem("user", JSON.stringify(res.data.user));
-
+      login(res.data.user, res.data.token);
       alert("Login successful!");
-      navigate("/account", { replace: true });
-      window.location.reload();
+      const target = getRedirectUrl();
+      navigate(target, { replace: true });
     } catch (error) {
       alert(error.response?.data?.error || "Failed to verify OTP");
     } finally {

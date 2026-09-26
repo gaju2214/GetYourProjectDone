@@ -15,6 +15,8 @@ import api from "../api";
 import usePageViews from "./hooks/usePageViews";
 import ReactGA from "react-ga4";
 import { getBlogs } from "../services/blogService";
+import { getEngineeringSubcategories } from "../services/engineeringKitService";
+import { getAllProjectSubcategories } from "../services/projectService";
 
 
 ReactGA.initialize("G-RKR4H82WJW");
@@ -34,13 +36,13 @@ const HomePage = () => {
 
   // States and timer for the glowing product billboard images (delayed slideshow)
   const [currentBillboardImg, setCurrentBillboardImg] = useState(0);
-  const billboardImages = [
+  const [billboardImages, setBillboardImages] = useState([
     "/touch_display_dashboard.jpg",
     "/touch_display_robotics.jpg",
     "/touch_display_mediacenter.jpg",
     "/touch_display_audiostudio.jpg",
     "/touch_display_weather.jpg"
-  ];
+  ]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -77,36 +79,83 @@ const HomePage = () => {
   useEffect(() => {
     setLoadingProducts(true);
     api
-      .get("/api/projects/by-category-slug/engineering-kit")
+      .get("/api/projects/by-category-slug/engineering-kits")
       .then((res) => {
-        const mappedProjects = res.data.map((project) => ({
+        const projects = Array.isArray(res.data)
+          ? res.data
+          : (res.data.data || res.data.projects || []);
+
+        const mappedProjects = projects.map((project) => ({
           ...project,
-          originalPrice: Math.floor(project.price * 1.5),
+          originalPrice: Math.floor((project.price || 100) * 1.5),
           rating: 4.5,
           reviews: 12,
           difficulty: project.difficulty || "Beginner",
           components: project.components || ["Code", "Docs", "Support"],
         }));
         setAllProducts(mappedProjects);
+
+        const projectImages = projects
+          .map(p => p.imageUrl || p.image || p.thumbnail)
+          .filter(Boolean)
+          .slice(0, 5);
+        if (projectImages.length > 0) {
+          setBillboardImages(projectImages);
+        }
       })
-      .catch((err) => console.error("Error fetching projects:", err))
+      .catch((err) => {
+        console.error("Error fetching engineering kits by category slug, falling back to /api/projects:", err);
+        return api.get("/api/projects").then((res) => {
+          const projects = Array.isArray(res.data) ? res.data : (res.data.data || res.data.projects || []);
+          const mappedProjects = projects.map((project) => ({
+            ...project,
+            originalPrice: Math.floor((project.price || 100) * 1.5),
+            rating: 4.5,
+            reviews: 12,
+            difficulty: project.difficulty || "Beginner",
+            components: project.components || ["Code", "Docs", "Support"],
+          }));
+          setAllProducts(mappedProjects);
+        });
+      })
       .finally(() => setLoadingProducts(false));
   }, []);
 
   const [blogs, setBlogs] = useState([]);
   const [loadingBlogs, setLoadingBlogs] = useState(true);
+  const [blogPage, setBlogPage] = useState(1);
+  const [totalBlogPages, setTotalBlogPages] = useState(1);
+  const [isLoadingMoreBlogs, setIsLoadingMoreBlogs] = useState(false);
 
   useEffect(() => {
     setLoadingBlogs(true);
-    getBlogs({ limit: 3 })
+    getBlogs({ limit: 3, page: 1 })
       .then((res) => {
         if (res.success) {
           setBlogs(res.blogs || []);
+          setTotalBlogPages(res.totalPages || 1);
         }
       })
       .catch((err) => console.error("Error fetching blogs:", err))
       .finally(() => setLoadingBlogs(false));
   }, []);
+
+  const handleLoadMoreBlogs = () => {
+    if (blogPage >= totalBlogPages) return;
+    setIsLoadingMoreBlogs(true);
+    const nextPage = blogPage + 1;
+    getBlogs({ limit: 3, page: nextPage })
+      .then((res) => {
+        if (res.success) {
+          setBlogs((prev) => [...prev, ...(res.blogs || [])]);
+          setBlogPage(nextPage);
+          setTotalBlogPages(res.totalPages || 1);
+        }
+      })
+      .catch((err) => console.error("Error loading more blogs:", err))
+      .finally(() => setIsLoadingMoreBlogs(false));
+  };
+
 
 
   // Filter products by category/difficulty
@@ -116,47 +165,111 @@ const HomePage = () => {
   });
 
   const sidebarCategories = [
-    { name: "PCB Manufacturing", path: "/categories/electronics", icon: <Cpu className="w-4 h-4" /> },
-    { name: "3D Printing & Design", path: "/categories/mechanical", icon: <Layers className="w-4 h-4" /> },
-    { name: "Laser Precision Cutting", path: "/categories/mechanical", icon: <Compass className="w-4 h-4" /> },
-    { name: "Custom Battery Packs", path: "/categories/electrical", icon: <Zap className="w-4 h-4" /> }
+    { name: "Engineering Kits", path: "/categories/engineering-kits", icon: <Cpu className="w-4 h-4" /> },
+    { name: "DIY Kits", path: "/categories/diy-kits", icon: <Hammer className="w-4 h-4" /> },
+    { name: "Components", path: "/categories/components", icon: <Layers className="w-4 h-4" /> },
+    { name: "IoT Platform", path: "https://getyourprojectdone.in/iot_platform/", icon: <Wifi className="w-4 h-4" /> }
   ];
 
-  const engineeringCategories = [
-    { name: "Electronics Projects", icon: <Cpu className="w-5 h-5" />, tag: "Sensors & Circuits", path: "/categories/electronics" },
-    { name: "Robotics & Automation", icon: <Bot className="w-5 h-5" />, tag: "Microcontrollers & Motors", path: "/categories/robotics" },
-    { name: "IoT & Wireless", icon: <Wifi className="w-5 h-5" />, tag: "ESP32 & NodeMCU", path: "/categories/iot" },
-    { name: "Electrical Projects", icon: <Zap className="w-5 h-5" />, tag: "Power & Systems", path: "/categories/electrical" },
-    { name: "Computer Science", icon: <Code className="w-5 h-5" />, tag: "Python, Web & Software", path: "/categories/computer" },
-    { name: "Mechanical Projects", icon: <Settings className="w-5 h-5" />, tag: "CAD, Mechanisms & 3D", path: "/categories/mechanical" }
-  ];
+  const [engineeringCategories, setEngineeringCategories] = useState([
+    { name: "Electronics Projects", icon: <Cpu className="w-5 h-5" />, tag: "Sensors & Circuits", path: "/engineering-kit" },
+    { name: "Robotics & Automation", icon: <Bot className="w-5 h-5" />, tag: "Microcontrollers & Motors", path: "/engineering-kit" },
+    { name: "IoT & Wireless", icon: <Wifi className="w-5 h-5" />, tag: "ESP32 & NodeMCU", path: "/engineering-kit" },
+    { name: "Electrical Projects", icon: <Zap className="w-5 h-5" />, tag: "Power & Systems", path: "/engineering-kit" },
+    { name: "Computer Science", icon: <Code className="w-5 h-5" />, tag: "Python, Web & Software", path: "/engineering-kit" },
+    { name: "Mechanical Projects", icon: <Settings className="w-5 h-5" />, tag: "CAD, Mechanisms & 3D", path: "/engineering-kit" }
+  ]);
 
-  const diyCategories = [
-    { name: "Drone Technologies", icon: <Plane className="w-5 h-5" />, tag: "Aerodynamics & Flight", path: "/categories/robotics" },
-    { name: "Smart Home Automation", icon: <Home className="w-5 h-5" />, tag: "Espresso & Smart Devices", path: "/categories/iot" },
-    { name: "Development Boards", icon: <Cpu className="w-5 h-5" />, tag: "Arduino, ESP & STM", path: "/categories/electronics" },
-    { name: "DIY Maker Kits", icon: <Package className="w-5 h-5" />, tag: "Hobbyist Prototyping", path: "/categories/electronics" },
-    { name: "Sensors & Modules", icon: <Radio className="w-5 h-5" />, tag: "DIY Hardware Components", path: "/categories/electronics" },
-    { name: "3D Spares & CAD Design", icon: <Printer className="w-5 h-5" />, tag: "PLA/ABS Filament & Prints", path: "/categories/mechanical" }
-  ];
+  useEffect(() => {
+    getEngineeringSubcategories()
+      .then((cats) => {
+        if (cats && cats.length > 0) {
+          const icons = [
+            <Cpu className="w-5 h-5" />, 
+            <Bot className="w-5 h-5" />, 
+            <Wifi className="w-5 h-5" />, 
+            <Zap className="w-5 h-5" />, 
+            <Code className="w-5 h-5" />, 
+            <Settings className="w-5 h-5" />
+          ];
+          const defaultTags = [
+            "Sensors & Circuits", 
+            "Microcontrollers & Motors", 
+            "ESP32 & NodeMCU", 
+            "Power & Systems", 
+            "Python, Web & Software", 
+            "CAD, Mechanisms & 3D"
+          ];
+          
+          const mappedCats = cats.map((cat, idx) => ({
+            name: cat.name,
+            icon: icons[idx % icons.length],
+            tag: defaultTags[idx % defaultTags.length],
+            path: `/engineering-kit?subcategoryId=${cat.id}`
+          }));
+          setEngineeringCategories(mappedCats);
+        }
+      })
+      .catch((err) => console.error("Error fetching subcategories:", err));
+  }, []);
 
-  const diyShortsList = [
-    { id: "uJ1T64w6-n0", title: "DIY Automatic Plant Waterer in 60s", views: "45k views", likes: "2.4k likes" },
-    { id: "3lBEEkL4Msc", title: "Building a Micro Drone at Home!", views: "120k views", likes: "8.5k likes" },
-    { id: "S3T_uH0vK8o", title: "ESP32 WiFi Scanner Project Guide", views: "85k views", likes: "5.1k likes" },
-    { id: "pCspgBIPw2M", title: "Arduino Gesture Control Robotic Arm", views: "65k views", likes: "3.8k likes" }
-  ];
+  const [diyCategories, setDiyCategories] = useState([
+    { name: "Drone Technologies", icon: <Plane className="w-5 h-5" />, tag: "Aerodynamics & Flight", path: "/diy-project-kits" },
+    { name: "Smart Home Automation", icon: <Home className="w-5 h-5" />, tag: "Espresso & Smart Devices", path: "/diy-project-kits" },
+    { name: "Development Boards", icon: <Cpu className="w-5 h-5" />, tag: "Arduino, ESP & STM", path: "/diy-project-kits" },
+    { name: "DIY Maker Kits", icon: <Package className="w-5 h-5" />, tag: "Hobbyist Prototyping", path: "/diy-project-kits" },
+    { name: "Sensors & Modules", icon: <Radio className="w-5 h-5" />, tag: "DIY Hardware Components", path: "/diy-project-kits" },
+    { name: "3D Spares & CAD Design", icon: <Printer className="w-5 h-5" />, tag: "PLA/ABS Filament & Prints", path: "/diy-project-kits" }
+  ]);
 
-  const learnVideosList = [
-    { id: "d8_xXNcGYgo", title: "Getting Started with Arduino Uno: Complete Guide for Beginners", views: "15k views", duration: "12:45", category: "Microcontrollers" },
-    { id: "3P_WjK16C9Y", title: "ESP32 Web Server Tutorial: Control LEDs from Anywhere", views: "8.5k views", duration: "18:20", category: "IoT" },
-    { id: "7-z4XF3MhM4", title: "How to Design a Custom PCB Layout in EasyEDA", views: "22k views", duration: "25:10", category: "Hardware Design" },
-    { id: "9U6GDonDYPA", title: "Introduction to ROS (Robot Operating System) with Python", views: "11k views", duration: "30:15", category: "Robotics" }
-  ];
+  useEffect(() => {
+    getAllProjectSubcategories()
+      .then((cats) => {
+        if (cats && cats.length > 0) {
+          const icons = [
+            <Plane className="w-5 h-5" />,
+            <Home className="w-5 h-5" />,
+            <Cpu className="w-5 h-5" />,
+            <Package className="w-5 h-5" />,
+            <Radio className="w-5 h-5" />,
+            <Printer className="w-5 h-5" />
+          ];
+          const defaultTags = [
+            "Aerodynamics & Flight",
+            "Espresso & Smart Devices",
+            "Arduino, ESP & STM",
+            "Hobbyist Prototyping",
+            "DIY Hardware Components",
+            "PLA/ABS Filament & Prints"
+          ];
+          
+          const mappedCats = cats.map((cat, idx) => ({
+            name: cat.name,
+            icon: icons[idx % icons.length],
+            tag: defaultTags[idx % defaultTags.length],
+            path: `/projects?subcategoryId=${cat.id}`
+          }));
+          setDiyCategories(mappedCats);
+        }
+      })
+      .catch((err) => console.error("Error fetching DIY categories:", err));
+  }, []);
 
-  // Blogs state is loaded dynamically from the backend API
+  const [diyShortsList, setDiyShortsList] = useState([
+    { id: "uJ1T64w6-n0", youtubeId: "uJ1T64w6-n0", title: "DIY Automatic Plant Waterer in 60s", views: "45k views", likes: "2.4k likes" },
+    { id: "3lBEEkL4Msc", youtubeId: "3lBEEkL4Msc", title: "Building a Micro Drone at Home!", views: "120k views", likes: "8.5k likes" },
+    { id: "S3T_uH0vK8o", youtubeId: "S3T_uH0vK8o", title: "ESP32 WiFi Scanner Project Guide", views: "85k views", likes: "5.1k likes" },
+    { id: "pCspgBIPw2M", youtubeId: "pCspgBIPw2M", title: "Arduino Gesture Control Robotic Arm", views: "65k views", likes: "3.8k likes" }
+  ]);
 
-  const testimonialsList = [
+  const [learnVideosList, setLearnVideosList] = useState([
+    { id: "d8_xXNcGYgo", youtubeId: "d8_xXNcGYgo", title: "Getting Started with Arduino Uno: Complete Guide for Beginners", views: "15k views", duration: "12:45", category: "Microcontrollers" },
+    { id: "3P_WjK16C9Y", youtubeId: "3P_WjK16C9Y", title: "ESP32 Web Server Tutorial: Control LEDs from Anywhere", views: "8.5k views", duration: "18:20", category: "IoT" },
+    { id: "7-z4XF3MhM4", youtubeId: "7-z4XF3MhM4", title: "How to Design a Custom PCB Layout in EasyEDA", views: "22k views", duration: "25:10", category: "Hardware Design" },
+    { id: "9U6GDonDYPA", youtubeId: "9U6GDonDYPA", title: "Introduction to ROS (Robot Operating System) with Python", views: "11k views", duration: "30:15", category: "Robotics" }
+  ]);
+
+  const [testimonialsList, setTestimonialsList] = useState([
     {
       author: "Rahul Deshmukh",
       college: "Pune University",
@@ -178,14 +291,58 @@ const HomePage = () => {
       date: "2026.05.15",
       text: "I customized the ESP32 code they provided for my IoT project. It's the same robust quality as promised. Customer support helped me configure the sensors over WhatsApp."
     }
-  ];
+  ]);
 
-  const premiumServices = [
+  const [premiumServices, setPremiumServices] = useState([
     { name: "Online FDM 3D Printing", desc: "Industrial grade PLA/ABS prototyping", icon: "🖨️" },
     { name: "Non-Metal Laser Cutting", desc: "Precision cuts on Acrylic & MDF", icon: "📐" },
     { name: "PCB Prototyping Service", desc: "Double-sided high speed circuit manufacturing", icon: "📟" },
     { name: "Custom Battery Pack Assembly", desc: "Lithium-Ion arrays with smart BMS boards", icon: "🔋" }
-  ];
+  ]);
+
+  // Fetch DIY Shorts
+  useEffect(() => {
+    api.get("/api/home/diy-shorts")
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setDiyShortsList(res.data.map(item => ({ ...item, id: item.youtubeId || item.id })));
+        }
+      })
+      .catch((err) => console.error("Error fetching DIY shorts:", err));
+  }, []);
+
+  // Fetch Learn Tutorials
+  useEffect(() => {
+    api.get("/api/home/tutorials")
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setLearnVideosList(res.data.map(item => ({ ...item, id: item.youtubeId || item.id })));
+        }
+      })
+      .catch((err) => console.error("Error fetching tutorials:", err));
+  }, []);
+
+  // Fetch Testimonials
+  useEffect(() => {
+    api.get("/api/home/testimonials")
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setTestimonialsList(res.data);
+        }
+      })
+      .catch((err) => console.error("Error fetching testimonials:", err));
+  }, []);
+
+  // Fetch Custom Services
+  useEffect(() => {
+    api.get("/api/home/services")
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setPremiumServices(res.data);
+        }
+      })
+      .catch((err) => console.error("Error fetching custom services:", err));
+  }, []);
 
   const scrollToProjects = () =>
     allProjectsRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -207,19 +364,27 @@ const HomePage = () => {
                 </span>
               </div>
               <div className="p-2 space-y-1">
-                {sidebarCategories.map((cat, i) => (
-                  <Link
-                    key={i}
-                    to={cat.path}
-                    className="flex items-center justify-between p-3 rounded-lg hover:bg-blue-50/50 transition-all text-xs font-bold text-gray-700 hover:text-[#003e8b] group"
-                  >
-                    <div className="flex items-center space-x-3">
-                      <span className="text-gray-400 group-hover:text-[#003e8b] transition-colors">{cat.icon}</span>
-                      <span>{cat.name}</span>
-                    </div>
-                    <ChevronRight className="w-3.5 h-3.5 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
-                  </Link>
-                ))}
+                {sidebarCategories.map((cat, i) => {
+                  const isExternal = cat.path.startsWith('http');
+                  const LinkComponent = isExternal ? 'a' : Link;
+                  const linkProps = isExternal 
+                    ? { href: cat.path, target: "_blank", rel: "noreferrer" } 
+                    : { to: cat.path };
+
+                  return (
+                    <LinkComponent
+                      key={i}
+                      {...linkProps}
+                      className="flex items-center justify-between p-3 rounded-lg hover:bg-blue-50/50 transition-all text-xs font-bold text-gray-700 hover:text-[#003e8b] group"
+                    >
+                      <div className="flex items-center space-x-3">
+                        <span className="text-gray-400 group-hover:text-[#003e8b] transition-colors">{cat.icon}</span>
+                        <span>{cat.name}</span>
+                      </div>
+                      <ChevronRight className="w-3.5 h-3.5 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
+                    </LinkComponent>
+                  );
+                })}
               </div>
             </div>
 
@@ -292,9 +457,8 @@ const HomePage = () => {
                       <button
                         key={idx}
                         onClick={() => setCurrentBillboardImg(idx)}
-                        className={`w-2 h-2 rounded-full transition-all duration-300 ${
-                          idx === currentBillboardImg ? "bg-[#fb7b02] w-4" : "bg-white/40 hover:bg-white/70"
-                        }`}
+                        className={`w-2 h-2 rounded-full transition-all duration-300 ${idx === currentBillboardImg ? "bg-[#fb7b02] w-4" : "bg-white/40 hover:bg-white/70"
+                          }`}
                         aria-label={`Go to slide ${idx + 1}`}
                       />
                     ))}
@@ -502,23 +666,26 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* 🔹 4. DIY (YouTube Shorts Shelf) */}
+      {/* 🔹 4. DIY (YouTube Shorts Shelf - Single Row) */}
       <section className="max-w-7xl mx-auto px-4">
         <div className="flex justify-between items-end border-b border-gray-200 pb-4 mb-8">
           <div>
-            <h2 className="text-lg font-black text-gray-900 uppercase tracking-widest">
+            <h2 className="text-lg font-black text-gray-900 uppercase tracking-widest flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse"></span>
               DIY Projects & Shorts
             </h2>
             <p className="text-xs text-gray-400 mt-1">Quick 60-second micro-project guides and robotics demos</p>
           </div>
-          <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">DIY Shelf</span>
+          <Link to="/shorts" className="text-xs font-extrabold text-[#003e8b] hover:text-[#002e66] uppercase tracking-wider flex items-center gap-1">
+            View All Shorts <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
-          {diyShortsList.map((short) => (
+          {diyShortsList.slice(0, 4).map((short) => (
             <div
               key={short.id}
-              className="relative w-full aspect-[9/16] rounded-xl overflow-hidden bg-black shadow-sm border border-gray-200 group hover:border-[#003e8b] hover:shadow-lg transition-all duration-300"
+              className="relative w-full aspect-[9/13] max-h-[340px] rounded-xl overflow-hidden bg-black shadow-sm border border-gray-200 group hover:border-[#003e8b] hover:shadow-lg transition-all duration-300"
             >
               {playingShortId === short.id ? (
                 <iframe
@@ -536,14 +703,14 @@ const HomePage = () => {
                     className="w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-300"
                   />
                   <div className="absolute inset-0 bg-black/35 group-hover:bg-black/50 transition-colors flex items-center justify-center cursor-pointer" onClick={() => setPlayingShortId(short.id)}>
-                    <div className="w-14 h-14 rounded-full bg-red-600 flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-transform duration-200">
-                      <Play className="w-6 h-6 fill-white ml-0.5" />
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-red-600 flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-transform duration-200">
+                      <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-white ml-0.5" />
                     </div>
                   </div>
                   <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent p-4 flex flex-col justify-end text-white">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-[#003e8b]">{short.likes}</span>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-[#003e8b]">{short.likes || "2k likes"}</span>
                     <h4 className="font-extrabold text-[11px] sm:text-xs leading-snug line-clamp-2 mt-0.5">{short.title}</h4>
-                    <span className="text-[9px] text-gray-400 mt-1 font-bold">{short.views}</span>
+                    <span className="text-[9px] text-gray-400 mt-1 font-bold">{short.views || "45k views"}</span>
                   </div>
                 </>
               )}
@@ -552,20 +719,23 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* 🔹 5. Learn (YouTube Video Cards) */}
+      {/* 🔹 5. Learn (YouTube Video Cards - Single Row) */}
       <section className="max-w-7xl mx-auto px-4">
         <div className="flex justify-between items-end border-b border-gray-200 pb-4 mb-8">
           <div>
-            <h2 className="text-lg font-black text-gray-900 uppercase tracking-widest">
+            <h2 className="text-lg font-black text-gray-900 uppercase tracking-widest flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#003e8b]"></span>
               Learn & Build Tutorials
             </h2>
             <p className="text-xs text-gray-400 mt-1">Microcontroller interfacing, sensor layouts, and firmware step-by-step guides</p>
           </div>
-          <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Video Hub</span>
+          <Link to="/tutorials" className="text-xs font-extrabold text-[#003e8b] hover:text-[#002e66] uppercase tracking-wider flex items-center gap-1">
+            View All Tutorials <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {learnVideosList.map((vid) => (
+          {learnVideosList.slice(0, 2).map((vid) => (
             <div
               key={vid.id}
               className="bg-white border border-gray-200 rounded-xl overflow-hidden group hover:border-[#003e8b] shadow-sm transition-all duration-300"
@@ -672,6 +842,28 @@ const HomePage = () => {
             ))
           )}
         </div>
+
+        {!loadingBlogs && blogPage < totalBlogPages && (
+          <div className="text-center mt-10">
+            <button
+              onClick={handleLoadMoreBlogs}
+              disabled={isLoadingMoreBlogs}
+              className="inline-flex items-center gap-2 px-6 py-3 bg-[#003e8b] hover:bg-[#002e66] text-white text-xs font-black uppercase tracking-widest rounded-xl transition-all duration-300 shadow-md hover:shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isLoadingMoreBlogs ? (
+                <>
+                  <svg className="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                  Loading Articles...
+                </>
+              ) : (
+                "Load More Articles"
+              )}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* 🔹 7. Testimonials: Students Feedback ("Is my project same as kit?") */}

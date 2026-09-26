@@ -1,37 +1,77 @@
 // context/AuthContext.jsx
 import { createContext, useContext, useState, useEffect } from "react";
-import api from '../api'; // adjust path based on file location
+import api from '../api';
 
 const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem("user");
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem("user");
+      if (!saved || saved === "undefined" || saved === "null") return null;
+      const parsed = JSON.parse(saved);
+      return parsed && (parsed.id || parsed.user_id || parsed.userId || parsed.phoneNumber) ? parsed : null;
+    } catch {
+      return null;
+    }
   });
 
   const [token, setToken] = useState(() => {
-    return localStorage.getItem("token") || null;
+    const t = localStorage.getItem("token");
+    if (!t || t === "undefined" || t === "null" || t.trim() === "") return null;
+    return t;
   });
+
+  // Clean corrupted localStorage on init
+  useEffect(() => {
+    const currentToken = localStorage.getItem("token");
+    const currentUser = localStorage.getItem("user");
+    if (currentToken === "undefined" || currentToken === "null" || !currentToken) {
+      localStorage.removeItem("token");
+      setToken(null);
+    }
+    if (currentUser === "undefined" || currentUser === "null" || !currentUser) {
+      localStorage.removeItem("user");
+      setUser(null);
+    }
+  }, []);
 
   const login = (userData, authToken) => {
     setUser(userData);
     setToken(authToken);
-    localStorage.setItem("user", JSON.stringify(userData));
+    if (userData) {
+      localStorage.setItem("user", JSON.stringify(userData));
+    }
     if (authToken) {
       localStorage.setItem("token", authToken);
     }
   };
 
-  const logout = () => {
+  const logout = async () => {
+    try {
+      await api.post("/api/auth/logout", {}).catch(() => {});
+    } catch (e) {}
+
     setUser(null);
     setToken(null);
-    localStorage.removeItem("user");
-    localStorage.removeItem("token");
+
+    try {
+      localStorage.removeItem("user");
+      localStorage.removeItem("token");
+      sessionStorage.clear();
+    } catch (e) {}
   };
 
+  const isValidAuth = Boolean(
+    token &&
+    token !== "undefined" &&
+    token !== "null" &&
+    user &&
+    (user.id || user.user_id || user.userId || user.phoneNumber)
+  );
+
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, isLoggedIn: !!token }}>
+    <AuthContext.Provider value={{ user, token, login, logout, isLoggedIn: isValidAuth }}>
       {children}
     </AuthContext.Provider>
   );

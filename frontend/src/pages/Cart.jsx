@@ -1,580 +1,319 @@
-import { useEffect, useState } from "react";
-import api from "../api"; // adjust path based on file location
-import { useNavigate } from "react-router-dom";
-import { Button } from "../components/ui/Botton"; // Fixed typo: was "Botton"
+import React from "react";
+import { useNavigate, Link } from "react-router-dom";
+import { Button } from "../components/ui/Botton";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from "../components/ui/Card";
-import { Input } from "../components/ui/Input";
-import { Label } from "../components/ui/Label";
 import { Separator } from "../components/ui/Separator";
-import { Badge } from "../components/ui/Badge";
 import {
   Trash2,
   Plus,
   Minus,
-  CreditCard,
-  Smartphone,
-  Banknote,
-  Wallet,
-  MapPin,
-  User,
-  Mail,
-  Phone,
   Package,
+  ShoppingBag,
+  ArrowRight,
+  ShieldCheck,
+  RotateCcw,
+  Sparkles,
 } from "lucide-react";
-import { OrderButton } from "../components/OrderButton";
-
-// import { useAuth } from "../context/AuthContext"; // ✅
+import { useCart } from "../context/CartContext";
+import { useAuth } from "../context/AuthContext";
 
 export default function CartPage() {
   const navigate = useNavigate();
-  // const { user, loading } = useUserAuth();
-  // const userId = user?.userId;
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [profile, setProfile] = useState(null);
+  const { user, isLoggedIn } = useAuth();
+  const { state: cartState, updateQuantity, removeFromCart, clearCart, loading } = useCart();
 
-  const [cartItems, setCartItems] = useState([]);
-  const [itemCount, setItemCount] = useState(0);
-  const [total, setTotal] = useState(0);
+  const items = Array.isArray(cartState.items) ? cartState.items : [];
+  const itemCount =
+    typeof cartState.itemCount === "number"
+      ? cartState.itemCount
+      : items.reduce((sum, i) => sum + Math.max(1, Number(i.quantity) || 1), 0);
 
-  const [deliveryInfo, setDeliveryInfo] = useState({
-    name: "",
-    lastname: "",
-    mobile: "",
-    pincode: "",
-    city: "",
-    state: "",
-    email: "",
-    landmark: "",
-    address: "",
-  });
+  const subtotal = Number(cartState.subtotal) || items.reduce((sum, i) => sum + (Number(i.price) || 0) * (Math.max(1, Number(i.quantity) || 1)), 0);
+  const gst = Number(cartState.gst) || Math.round(subtotal * 0.18);
+  const deliveryCharge = Number(cartState.deliveryCharge) ?? (subtotal > 2000 || subtotal === 0 ? 0 : 99);
+  const finalTotal = Number(cartState.finalTotal) || (subtotal + gst + deliveryCharge);
 
-  const [paymentMethod, setPaymentMethod] = useState("op");
-  const [error, setError] = useState(null);
-
-  // Extract userId safely
-  const userId = user?.userId;
-
-  useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        const res = await api.get(`/api/auth/profile`, {
-          withCredentials: true,
-        });
-        setProfile(res.data);
-        setError(null);
-        // console.log(res.data);
-      } catch (err) {
-        console.error("Profile fetch failed:", err);
-        setError("You must be logged in to view your profile.");
-        setProfile(null);
-      }
-    };
-    fetchProfile();
-  }, []);
-
-  // Check auth on mount
-  useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        const res = await api.get("/api/protected/checkAuth");
-        if (res.data?.success === true && res.data?.status === 200) {
-          setUser(res.data.user);
-          setIsAuthenticated(true);
-        } else {
-          setUser(null);
-          setIsAuthenticated(false);
-        }
-      } catch (error) {
-        console.error("Authentication check failed:", error);
-        setUser(null);
-        setIsAuthenticated(false);
-      } finally {
-        setLoading(false);
-      }
-    };
-    checkAuth();
-  }, []);
-
-  // Redirect to login if not authenticated after loading
-  useEffect(() => {
-    if (!loading && !user) {
-      navigate("/auth/login", { replace: true });
-    }
-  }, [loading, user, navigate]);
-
-  // Fetch cart only when userId is available
-  useEffect(() => {
-    if (!userId) return;
-
-    const fetchCart = async () => {
-      try {
-        const res = await api.get(`/api/cart/${userId}`);
-        setCartItems(res.data);
-        setItemCount(res.data.reduce((sum, item) => sum + item.quantity, 0));
-        setTotal(
-          res.data.reduce(
-            (sum, item) => sum + (item.price || 0) * item.quantity,
-            0
-          )
-        );
-      } catch (err) {
-        console.error("Error fetching cart:", err);
-        setError("Failed to load cart items");
-      }
-    };
-
-    fetchCart();
-  }, [userId]);
-
-  // Show loading state
-  if (loading) {
+  if (loading && items.length === 0) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50 flex items-center justify-center">
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading...</p>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#003e8b] mx-auto mb-4"></div>
+          <p className="text-gray-600 text-sm font-medium">Loading your cart...</p>
         </div>
       </div>
     );
   }
 
-  // Don't render anything if user is not authenticated (redirect will happen)
-  if (!user) return null;
-
-  const updateQuantity = async (cartId, newQuantity) => {
-    if (newQuantity < 1) return;
-
-    try {
-      const res = await api.put(`/api/cart/update/${cartId}`, {
-        quantity: newQuantity,
-      });
-
-      const updatedCart = cartItems.map((item) =>
-        item.id === cartId ? { ...item, quantity: newQuantity } : item
-      );
-
-      setCartItems(updatedCart);
-
-      // Update totals
-      const newTotal = updatedCart.reduce(
-        (sum, i) => sum + (i.price || 0) * i.quantity,
-        0
-      );
-      const newItemCount = updatedCart.reduce(
-        (sum, i) => sum + i.quantity,
-        0
-      );
-      setTotal(newTotal);
-      setItemCount(newItemCount);
-    } catch (err) {
-      console.error("Failed to update quantity:", err);
-      setError("Failed to update item quantity");
-    }
-  };
-
-  const removeItem = async (id) => {
-    try {
-      await api.delete(`/api/cart/${id}`);
-      const updatedCart = cartItems.filter((item) => item.id !== id);
-      setCartItems(updatedCart);
-
-      // Recalculate totals after removal
-      const newTotal = updatedCart.reduce(
-        (sum, item) => sum + (item.price || 0) * item.quantity,
-        0
-      );
-      const newItemCount = updatedCart.reduce(
-        (sum, item) => sum + item.quantity,
-        0
-      );
-      setTotal(newTotal);
-      setItemCount(newItemCount);
-    } catch (err) {
-      console.error("Failed to remove item:", err);
-      setError("Failed to remove item from cart");
-    }
-  };
-
-  const gstAmount = Math.round(total * 0.18);
-  const deliveryCharge = total > 2000 ? 0 : 99;
-  const discount = Math.round(total * 0.05);
-  const finalTotal = total + gstAmount + deliveryCharge - discount;
-
-  const handlePincodeChange = (pincode) => {
-    setDeliveryInfo((prev) => ({ ...prev, pincode }));
-
-    if (pincode.length === 6) {
-      const mockData = {
-        110001: { city: "New Delhi", state: "Delhi" },
-        400001: { city: "Mumbai", state: "Maharashtra" },
-        560001: { city: "Bangalore", state: "Karnataka" },
-        600001: { city: "Chennai", state: "Tamil Nadu" },
-        700001: { city: "Kolkata", state: "West Bengal" },
-      };
-
-      const location = mockData[pincode] || {
-        city: "Unknown",
-        state: "Unknown",
-      };
-      setDeliveryInfo((prev) => ({
-        ...prev,
-        city: location.city,
-        state: location.state,
-      }));
-    }
-  };
-
-  const handleCheckout = async () => {
-    if (!paymentMethod) {
-      setError("Please select a payment method");
-      return;
-    }
-
-    if (!profile?.id) {
-      setError("Profile information is required for checkout");
-      return;
-    }
-
-    try {
-      setError(null); // Clear any previous errors
-
-      // Create an array to store all order promises
-      const orderPromises = cartItems.map(async (item) => {
-        const orderData = {
-          orderId: `ORD-${Date.now()}-${item.id}`, // Make each order ID unique
-          user_id: profile.id,
-          mobile: profile.phoneNumber,
-          customerName: `${profile.name} ${profile.lastname || ""}`,
-          productId: item.projectId, // Use the current item's ID
-          shippingAddress: profile.address,
-          paymentMethod: paymentMethod,
-          totalAmount: (item.price || 0) * item.quantity, // Individual item total
-          quantity: item.quantity, // Individual item quantity
-        };
-
-        const response = await api.post("/api/orders", orderData);
-        return response.data;
-      });
-
-      // Wait for all orders to complete
-      const allResults = await Promise.all(orderPromises);
-      console.log("All Orders Saved:", allResults);
-
-      // Clear cart after successful orders
-      setCartItems([]);
-      setItemCount(0);
-      setTotal(0);
-
-      alert(`Successfully placed ${allResults.length} orders!`);
-      // navigate("/success");
-    } catch (error) {
-      console.error("Error placing orders:", error);
-      setError("Failed to place some orders. Please try again.");
-    }
-  };
-
-  // Show error message if exists
-  if (error) {
+  if (items.length === 0) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50 flex items-center justify-center">
-        <div className="text-center p-8 bg-white rounded-lg shadow-lg max-w-md">
-          <div className="text-red-500 mb-4">
-            <svg className="w-16 h-16 mx-auto" fill="currentColor" viewBox="0 0 20 20">
-              <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-            </svg>
+      <div className="min-h-[70vh] bg-gradient-to-br from-gray-50 to-blue-50 flex items-center justify-center p-4">
+        <div className="text-center max-w-md w-full bg-white p-8 rounded-2xl shadow-sm border border-gray-100">
+          <div className="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-5 text-[#003e8b]">
+            <ShoppingBag className="h-10 w-10" />
           </div>
-          <h2 className="text-xl font-bold text-gray-900 mb-2">Error</h2>
-          <p className="text-gray-600 mb-4">{error}</p>
-          <Button
-            onClick={() => window.location.reload()}
-            className="bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            Retry
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  if (cartItems.length === 0) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50 flex items-center justify-center">
-        <div className="text-center p-8">
-          <div className="w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-6">
-            <Trash2 className="h-12 w-12 text-gray-400" />
-          </div>
-          <h1 className="text-3xl font-bold text-gray-900 mb-4">
+          <h1 className="text-2xl font-extrabold text-gray-900 mb-2">
             Your Cart is Empty
           </h1>
-          <p className="text-gray-600 mb-8 text-lg">
-            Add some amazing project kits to get started!
+          <p className="text-gray-500 mb-6 text-xs leading-relaxed">
+            Looks like you haven't added any project kits or components yet. Explore our verified engineering kits and DIY projects!
           </p>
-          <Button
-            size="lg"
-            onClick={() => navigate("/")}
-            className="text-lg px-20 focus:outline-none text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:ring-red-300 font-medium rounded-lg dark:bg-red-600 dark:hover:bg-red-700 dark:focus:ring-red-900"
-          >
-            Continue Shopping
-          </Button>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <Link
+              to="/engineering-kit"
+              className="bg-[#003e8b] hover:bg-[#002e66] text-white text-xs font-bold py-2.5 px-5 rounded-lg shadow-sm transition-colors text-center"
+            >
+              Engineering Kits
+            </Link>
+            <Link
+              to="/diy-project-kits"
+              className="bg-[#fb7b02] hover:bg-[#e06d00] text-white text-xs font-bold py-2.5 px-5 rounded-lg shadow-sm transition-colors text-center"
+            >
+              DIY Project Kits
+            </Link>
+          </div>
         </div>
       </div>
     );
   }
+
+  const handleProceedToCheckout = () => {
+    navigate("/checkout", {
+      state: {
+        fromCart: true,
+      },
+    });
+  };
 
   return (
     <div className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-7xl mx-auto px-4">
-        {/* Page Title Header */}
-        <div className="mb-8 flex flex-col">
-          <h1 className="text-3xl font-extrabold text-gray-900 mb-1">
-            Shopping Cart
-          </h1>
-          <div className="h-1 w-12 bg-[#003e8b] mb-3 rounded"></div>
-          <p className="text-gray-500 text-sm">
-            Review your items and complete your order
-          </p>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Header */}
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
+              Shopping Cart
+            </h1>
+            <div className="h-1 w-12 bg-[#003e8b] my-2 rounded"></div>
+            <p className="text-gray-500 text-xs">
+              Review items in your cart ({itemCount} {itemCount === 1 ? "unit" : "units"})
+            </p>
+          </div>
+          <button
+            onClick={clearCart}
+            className="text-xs text-red-500 hover:text-red-700 font-semibold flex items-center gap-1.5 self-start sm:self-auto py-1 px-2.5 rounded hover:bg-red-50 transition-colors cursor-pointer border border-transparent hover:border-red-100"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Clear Cart
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 md:gap-8">
-          {/* Left Column: Cart Items List */}
-          <div className="lg:col-span-3 space-y-6">
-            <Card className="shadow-sm border border-gray-200 bg-white w-full rounded-lg overflow-hidden">
-              <CardHeader className="bg-[#1c1c1c] text-white p-4">
-                <CardTitle className="text-base font-bold flex items-center gap-2">
-                  <Package className="h-5 w-5 text-[#003e8b]" />
-                  Order Items ({itemCount})
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+          {/* Left Column: Cart Items (8 cols) */}
+          <div className="lg:col-span-8 space-y-4">
+            <Card className="shadow-sm border border-gray-200 bg-white rounded-xl overflow-hidden">
+              <CardHeader className="bg-[#1c1c1c] text-white py-3.5 px-5">
+                <CardTitle className="text-xs sm:text-sm font-bold flex items-center justify-between">
+                  <span className="flex items-center gap-2">
+                    <Package className="h-4 w-4 text-[#fb7b02]" />
+                    Cart Items ({items.length} {items.length === 1 ? "Product" : "Products"})
+                  </span>
+                  <span className="text-gray-400 font-normal text-[11px]">
+                    Total Quantity: {itemCount}
+                  </span>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="p-0">
-                {cartItems.map((item, index) => (
-                  <div
-                    key={item.id}
-                    className={`p-5 ${index !== cartItems.length - 1 ? "border-b border-gray-100" : ""
-                      }`}
-                  >
-                    <div className="flex flex-col sm:flex-row gap-4 sm:gap-6">
-                      {/* Item Thumbnail */}
-                      <div className="relative shrink-0 flex justify-center items-center">
-                        <img
-                          src={item.image || '/placeholder-image.jpg'}
-                          alt={item.title || 'Product'}
-                          loading="lazy"
-                          className="w-24 h-24 sm:w-28 sm:h-28 object-contain rounded border border-gray-100 bg-gray-50"
-                          onError={(e) => {
-                            e.target.src = '/placeholder-image.jpg';
-                          }}
-                        />
+              <CardContent className="p-0 divide-y divide-gray-100">
+                {items.map((item) => {
+                  const isKit = item.itemType === "engineering_kit" || !!item.engineeringKitId;
+                  const itemKey = item.id || item.cartItemId || item.projectId || item.engineeringKitId;
 
-                        <span className="absolute -top-1.5 -right-1.5 bg-gray-800 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-sm border border-white">
-                          {item.difficulty || 'Beginner'}
-                        </span>
-                      </div>
-
-                      {/* Item details */}
-                      <div className="flex-1 space-y-3">
-                        <div>
-                          <h3 className="font-bold text-base text-gray-800 hover:text-[#003e8b] transition-colors leading-snug">
-                            {item.title || 'Untitled Product'}
-                          </h3>
-                          <div
-                            className="text-gray-500 text-xs mt-1 leading-relaxed line-clamp-2"
-                            dangerouslySetInnerHTML={{
-                              __html:
-                                item.description?.length > 120
-                                  ? item.description.slice(0, 120) + "..."
-                                  : item.description || 'No description available',
+                  return (
+                    <div key={itemKey} className="p-4 sm:p-5 hover:bg-gray-50/50 transition-colors">
+                      <div className="flex flex-col sm:flex-row gap-4 items-start">
+                        {/* Thumbnail */}
+                        <div className="relative shrink-0 w-20 h-20 sm:w-24 sm:h-24 rounded-lg overflow-hidden border border-gray-100 bg-gray-100/80">
+                          <img
+                            src={item.image || "/placeholder-image.jpg"}
+                            alt={item.title || "Product"}
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              e.target.onerror = null;
+                              e.target.src =
+                                "https://images.unsplash.com/photo-1518770660439-4636190af475?w=500";
                             }}
-                          ></div>
-                          <div className="flex gap-1.5 mt-2.5">
-                            <span className="text-[9px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded font-semibold">
-                              {typeof item.category === "object"
-                                ? item.category?.name || 'Category'
-                                : item.category || 'Category'}
-                            </span>
-                            <span className="text-[9px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded font-semibold">
-                              {typeof item.subcategory === "object"
-                                ? item.subcategory?.name || 'Subcategory'
-                                : item.subcategory || 'Subcategory'}
-                            </span>
-                          </div>
+                          />
                         </div>
 
-                        {/* Quantity controls and price tag */}
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-gray-50 pt-3">
-                          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded overflow-hidden max-w-fit">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                updateQuantity(item.id, item.quantity - 1)
-                              }
-                              className="h-8 w-8 p-0 rounded-none bg-gray-50 hover:bg-gray-100 border-r border-gray-200 text-gray-600 cursor-pointer"
-                              disabled={item.quantity <= 1}
+                        {/* Details */}
+                        <div className="flex-1 min-w-0 space-y-2">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <div className="flex items-center gap-2 mb-1">
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                    isKit
+                                      ? "bg-cyan-50 text-cyan-700 border border-cyan-200"
+                                      : "bg-orange-50 text-orange-700 border border-orange-200"
+                                  }`}
+                                >
+                                  {isKit ? "Engineering Kit" : "DIY Project"}
+                                </span>
+                                {item.difficulty && (
+                                  <span className="text-[10px] text-gray-400">
+                                    • {item.difficulty}
+                                  </span>
+                                )}
+                              </div>
+                              <h3 className="font-bold text-sm text-gray-800 line-clamp-1 hover:text-[#003e8b] transition-colors">
+                                {item.title || "Untitled Kit"}
+                              </h3>
+                            </div>
+
+                            {/* Remove button */}
+                            <button
+                              onClick={() => removeFromCart(item.id || item.cartItemId)}
+                              className="text-gray-400 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 transition-colors cursor-pointer border-0 bg-transparent shrink-0"
+                              title="Remove item"
                             >
-                              <Minus className="h-3 w-3" />
-                            </Button>
-                            <span className="px-3 text-xs font-bold text-gray-800 min-w-[30px] text-center">
-                              {item.quantity}
-                            </span>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                updateQuantity(item.id, item.quantity + 1)
-                              }
-                              className="h-8 w-8 p-0 rounded-none bg-gray-50 hover:bg-gray-100 border-l border-gray-200 text-gray-600 cursor-pointer"
-                            >
-                              <Plus className="h-3 w-3" />
-                            </Button>
+                              <Trash2 className="h-4 w-4" />
+                            </button>
                           </div>
 
-                          <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto">
+                          {/* Price & Quantity Controls */}
+                          <div className="flex items-center justify-between pt-2 border-t border-gray-50">
+                            {/* Quantity Buttons */}
+                            <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-white shadow-2xs">
+                              <button
+                                onClick={() => updateQuantity(item.id || item.cartItemId, item.quantity - 1)}
+                                disabled={item.quantity <= 1}
+                                className="h-7 w-7 flex items-center justify-center bg-gray-50 hover:bg-gray-100 text-gray-600 border-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                              >
+                                <Minus className="h-3 w-3" />
+                              </button>
+                              <span className="px-3 text-xs font-bold text-gray-800 min-w-[28px] text-center select-none">
+                                {item.quantity}
+                              </span>
+                              <button
+                                onClick={() => updateQuantity(item.id || item.cartItemId, item.quantity + 1)}
+                                className="h-7 w-7 flex items-center justify-center bg-gray-50 hover:bg-gray-100 text-gray-600 border-0 cursor-pointer transition-colors"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                            </div>
+
+                            {/* Line Subtotal */}
                             <div className="text-right">
-                              <div className="text-base font-extrabold text-[#003e8b]">
-                                ₹{((item.price || 0) * item.quantity).toLocaleString()}
+                              <div className="text-sm font-extrabold text-[#003e8b]">
+                                ₹{((Number(item.price) || 0) * (Number(item.quantity) || 1)).toLocaleString()}
                               </div>
                               <div className="text-[10px] text-gray-400">
-                                ₹{(item.price || 0).toLocaleString()} each
+                                ₹{(Number(item.price) || 0).toLocaleString()} each
                               </div>
                             </div>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => removeItem(item.id)}
-                              className="text-red-500 hover:text-red-700 hover:bg-red-50 p-1.5 rounded-full cursor-pointer transition-colors"
-                            >
-                              <Trash2 className="h-4.5 w-4.5" />
-                            </Button>
                           </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </CardContent>
             </Card>
+
+            {/* Guarantees Box */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-4 rounded-xl border border-gray-200 text-gray-600 text-[11px]">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-green-600 shrink-0" />
+                <span>100% Verified Quality Components</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Package className="w-4 h-4 text-[#003e8b] shrink-0" />
+                <span>Safe & Secure Packaging</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#fb7b02] shrink-0" />
+                <span>Full Circuit Documentation Included</span>
+              </div>
+            </div>
           </div>
 
-          {/* Right Column: Checkout block */}
-          <div className="lg:col-span-2 space-y-6">
-            {/* Payment Method Selector */}
-            <Card className="shadow-sm border border-gray-200 bg-white rounded-lg overflow-hidden">
-              <CardHeader className="bg-[#1c1c1c] text-white p-4">
-                <CardTitle className="text-sm font-bold">Payment Method</CardTitle>
-              </CardHeader>
-              <CardContent className="p-4">
-                <div className="space-y-2.5">
-                  {[
-                    {
-                      id: "op",
-                      icon: Smartphone,
-                      label: "Online Payment",
-                      color: "text-[#003e8b]",
-                    },
-                    {
-                      id: "cod",
-                      icon: Banknote,
-                      label: "Cash on Delivery (COD)",
-                      color: "text-gray-500",
-                    },
-                  ].map((method) => (
-                    <div
-                      key={method.id}
-                      className={`p-3 border rounded-lg cursor-pointer transition-all duration-200 flex items-center justify-between ${paymentMethod === method.id
-                        ? "border-[#003e8b] bg-blue-50/50 shadow-sm"
-                        : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
-                        }`}
-                      onClick={() => setPaymentMethod(method.id)}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <method.icon className={`h-5 w-5 ${method.color}`} />
-                        <span className="text-xs font-bold text-gray-700">
-                          {method.label}
-                        </span>
-                      </div>
-                      <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${paymentMethod === method.id ? "border-[#003e8b]" : "border-gray-300"
-                        }`}>
-                        {paymentMethod === method.id && (
-                          <div className="w-1.5 h-1.5 bg-[#003e8b] rounded-full"></div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Order Summary Checkout details */}
-            <Card className="shadow-sm border border-gray-200 bg-white rounded-lg overflow-hidden">
-              <CardHeader className="bg-[#1c1c1c] text-white p-4">
-                <CardTitle className="text-sm font-bold">Order Summary</CardTitle>
+          {/* Right Column: Order Summary Sidebar (4 cols) */}
+          <div className="lg:col-span-4 space-y-4">
+            <Card className="shadow-sm border border-gray-200 bg-white rounded-xl overflow-hidden sticky top-24">
+              <CardHeader className="bg-[#1c1c1c] text-white py-3.5 px-5">
+                <CardTitle className="text-xs sm:text-sm font-bold flex items-center gap-2">
+                  <ShoppingBag className="h-4 w-4 text-[#fb7b02]" />
+                  Order Summary
+                </CardTitle>
               </CardHeader>
               <CardContent className="p-5 space-y-4">
-                <div className="space-y-2.5 text-xs text-gray-500">
+                <div className="space-y-2.5 text-xs text-gray-600">
                   <div className="flex justify-between">
-                    <span>Subtotal ({itemCount} items)</span>
+                    <span>Subtotal ({itemCount} {itemCount === 1 ? "item" : "items"})</span>
                     <span className="font-semibold text-gray-800">
-                      ₹{total.toLocaleString()}
-                    </span>
-                  </div>
-
-                  <div className="flex justify-between text-green-600">
-                    <span>Discount (5%)</span>
-                    <span className="font-semibold">
-                      -₹{discount.toLocaleString()}
+                      ₹{subtotal.toLocaleString()}
                     </span>
                   </div>
 
                   <div className="flex justify-between">
-                    <span>GST (18%)</span>
+                    <span className="flex items-center gap-1">
+                      GST (18% Applicable)
+                    </span>
                     <span className="font-semibold text-gray-800">
-                      ₹{gstAmount.toLocaleString()}
+                      ₹{gst.toLocaleString()}
                     </span>
                   </div>
 
-                  <div className="flex justify-between">
+                  <div className="flex justify-between items-center">
                     <span>Delivery Charges</span>
                     <span
-                      className={`font-semibold ${deliveryCharge === 0 ? "text-green-600" : "text-gray-800"
-                        }`}
+                      className={`font-semibold ${
+                        deliveryCharge === 0 ? "text-green-600 font-bold" : "text-gray-800"
+                      }`}
                     >
                       {deliveryCharge === 0 ? "FREE" : `₹${deliveryCharge}`}
                     </span>
                   </div>
 
+                  {deliveryCharge > 0 && (
+                    <p className="text-[10px] text-blue-600 bg-blue-50/60 p-2 rounded border border-blue-100">
+                      💡 Add ₹{(2001 - subtotal).toLocaleString()} more for <b>FREE Delivery</b>!
+                    </p>
+                  )}
+
                   <Separator className="my-3" />
 
-                  <div className="flex justify-between text-sm font-bold text-gray-800 pt-1">
+                  <div className="flex justify-between items-center text-sm font-bold text-gray-900 pt-1">
                     <span>Total Amount</span>
-                    <span className="text-[#003e8b] text-base font-extrabold">
+                    <span className="text-[#003e8b] text-lg font-black">
                       ₹{finalTotal.toLocaleString()}
                     </span>
                   </div>
+                  <p className="text-[10px] text-gray-400 text-right">
+                    (Includes ₹{gst.toLocaleString()} GST)
+                  </p>
                 </div>
 
-                <div className="pt-2 flex justify-center w-full">
-                  <OrderButton
-                    onOrderComplete={handleCheckout}
-                    finalTotal={finalTotal}
-                    disabled={!paymentMethod || !profile?.id}
-                    paymentMethod={paymentMethod}
-                    cartItems={cartItems}
-                    total={total}
-                    setError={setError}
-                    setProfile={setProfile}
-                    profile={profile}
-                  />
+                <div className="pt-2">
+                  <Button
+                    onClick={handleProceedToCheckout}
+                    className="w-full bg-[#003e8b] hover:bg-[#002e66] text-white font-bold py-3 text-sm rounded-lg shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer border-0"
+                  >
+                    <span>Proceed to Checkout</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Button>
                 </div>
 
-                <div className="text-center text-[10px] text-gray-400 mt-2">
-                  <p>🔒 Your payment details are encrypted and secure.</p>
+                <div className="border-t border-gray-100 pt-3 text-center">
+                  <Link
+                    to="/"
+                    className="text-xs font-semibold text-gray-500 hover:text-[#003e8b] transition-colors"
+                  >
+                    ← Continue Shopping
+                  </Link>
                 </div>
               </CardContent>
             </Card>

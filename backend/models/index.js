@@ -21,6 +21,10 @@ db.Comment = require('./Comment')(sequelize, Sequelize);
 db.BlogLike = require('./BlogLike')(sequelize, Sequelize);
 db.EngineeringSubcategory = require('./EngineeringSubcategory')(sequelize, Sequelize);
 db.EngineeringKit = require('./EngineeringKit')(sequelize, Sequelize);
+db.DiyShort = require('./DiyShort')(sequelize, Sequelize);
+db.Tutorial = require('./Tutorial')(sequelize, Sequelize);
+db.Testimonial = require('./Testimonial')(sequelize, Sequelize);
+db.CustomService = require('./CustomService')(sequelize, Sequelize);
 
 // Call associate methods
 if (db.Category.associate) db.Category.associate(db);
@@ -38,6 +42,8 @@ if (db.EngineeringKit.associate) db.EngineeringKit.associate(db);
 // Define user-cart relationship
 db.User.hasOne(db.Cart);
 db.Cart.belongsTo(db.User);
+db.User.hasMany(db.CartItem, { foreignKey: 'userId', as: 'CartItems' });
+db.User.hasMany(db.Order, { foreignKey: 'user_id', as: 'Orders' });
 
 // Define blog relationships
 db.Blog.belongsTo(db.Author, { foreignKey: 'authorId', as: 'Author' });
@@ -71,5 +77,10 @@ module.exports = {
   Comment: db.Comment,
   BlogLike: db.BlogLike,
   EngineeringSubcategory: db.EngineeringSubcategory,
-  EngineeringKit: db.EngineeringKit
+  EngineeringKit: db.EngineeringKit,
+  DiyShort: db.DiyShort,
+  Tutorial: db.Tutorial,
+  Testimonial: db.Testimonial,
+  CustomService: db.CustomService
 };
+
