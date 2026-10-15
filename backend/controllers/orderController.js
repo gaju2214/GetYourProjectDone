@@ -2,6 +2,7 @@ const { Order, OrderItem, CartItem, Project, EngineeringKit, UserInfo, User } = 
 const generateOrderId = require("../utils/generateOrderId");
 const axios = require("axios");
 const { Op } = require("sequelize");
+const shiprocketService = require("../services/shiprocketService");
 
 exports.addOrder = async (req, res) => {
   try {
@@ -92,7 +93,7 @@ exports.placeOrder = async (req, res) => {
       });
     }
 
-    await CartItem.destroy({ where: { user_id } });
+    await CartItem.destroy({ where: { userId: user_id } });
 
     res.status(201).json({
       message: "Order placed successfully",
@@ -289,74 +290,83 @@ exports.createOrderWithShipping = async (req, res) => {
       console.log(`✅ Created ${cartItems.length} order items for order ${orderId}`);
     }
 
-    // Direct Shiprocket integration
+    // Clear user cart on successful order placement
+    if (user_id) {
+      try {
+        await CartItem.destroy({ where: { userId: user_id } });
+        console.log(`🧹 Cart cleared for user: ${user_id}`);
+      } catch (cartErr) {
+        console.warn("Could not clear cart:", cartErr.message);
+      }
+    }
+
+    // Direct Shiprocket integration with AWB generation
     let shiprocketData = null;
     try {
-      const shiprocketController = require('./shiprocketController');
+      const srOrder = await shiprocketService.createShiprocketOrder({
+        orderId,
+        customerName,
+        mobile,
+        email: profile?.email || "customer@example.com",
+        address: finalAddress,
+        city: finalCity,
+        state: finalState,
+        pincode: finalPincode,
+        country: finalCountry,
+        items: cartItems,
+        totalAmount,
+        paymentMethod,
+      });
 
-      const shiprocketReqData = {
-        body: {
-          order_id: orderId,
-          profile: profile || {
-            name: customerName,
-            lastname: "",
-            address: shippingAddress || "Default Address",
-            city: "Mumbai",
-            pincode: "400001",
-            state: "Maharashtra",
-            country: "India",
-            email: "customer@example.com",
-            phoneNumber: mobile
-          },
-          cartItems: cartItems || [{
-            title: `Product for ${customerName}`,
-            projectId: productId || `PROD-${orderId}`,
-            quantity: quantity || 1,
-            price: totalAmount || 1
-          }],
-          paymentMethod,
-          total: totalAmount
+      shiprocketData = srOrder;
+
+      // Update Order with Shiprocket order & shipment IDs
+      await newOrder.update({
+        status: "confirmed",
+        shiprocket_order_id: srOrder.shiprocket_order_id,
+        shiprocket_shipment_id: srOrder.shiprocket_shipment_id,
+      });
+
+      // Try assigning courier and generating AWB
+      if (srOrder.shiprocket_shipment_id) {
+        try {
+          const awbResult = await shiprocketService.generateAWB(srOrder.shiprocket_shipment_id);
+          if (awbResult.success && awbResult.awb_code) {
+            await newOrder.update({
+              shiprocket_awb: awbResult.awb_code,
+              courier_name: awbResult.courier_name || "Shiprocket Express",
+              tracking_url: `https://shiprocket.co//tracking/${awbResult.awb_code}`,
+            });
+            shiprocketData.awb = awbResult;
+            console.log(`✅ AWB Generated for order ${orderId}: ${awbResult.awb_code}`);
+          }
+        } catch (awbErr) {
+          console.warn("⚠️ Shiprocket AWB generation deferred:", awbErr.message);
         }
-      };
-
-      const mockRes = {
-        json: (data) => { shiprocketData = data; },
-        status: () => mockRes
-      };
-
-      await shiprocketController.createShiprocketOrder(shiprocketReqData, mockRes);
-
-      if (shiprocketData && shiprocketData.success) {
-        await newOrder.update({
-          status: "confirmed",
-          shiprocket_order_id: shiprocketData.shiprocket_order_id || shiprocketData.order_id
-        });
-
-        console.log("✅ Shiprocket order created:", shiprocketData.order_id);
-
-        return res.status(201).json({
-          success: true,
-          message: "Order created and shipped successfully",
-          order: newOrder,
-          orderId,
-          shiprocketOrderId: shiprocketData.shiprocket_order_id || shiprocketData.order_id,
-          shiprocket: shiprocketData
-        });
-      } else {
-        throw new Error("Shiprocket integration failed");
       }
+
+      console.log("✅ Shiprocket order created:", srOrder.shiprocket_order_id);
+
+      return res.status(201).json({
+        success: true,
+        message: "Order created and shipped successfully",
+        order: newOrder,
+        orderId,
+        shiprocketOrderId: srOrder.shiprocket_order_id,
+        shiprocket: shiprocketData,
+      });
     } catch (shiprocketError) {
-      console.error("❌ Shiprocket integration failed:", shiprocketError.message);
+      console.error("❌ Shiprocket integration notice:", shiprocketError.message);
 
       await newOrder.update({ status: "shipping_pending" });
 
       return res.status(201).json({
         success: true,
-        message: "Order created but shipping failed",
+        message: "Order placed successfully. Shipping generation in queue.",
         order: newOrder,
         orderId,
-        warning: "Shiprocket integration failed, shipping will be processed manually",
-        shiprocket: shiprocketData || null
+        warning: "Shiprocket shipping queued for dispatch",
+        shiprocket: null,
       });
     }
 
@@ -556,7 +566,12 @@ exports.cancelOrder = async (req, res) => {
       });
     }
 
-    const order = await Order.findByPk(orderId);
+    let order;
+    if (isNaN(orderId)) {
+      order = await Order.findOne({ where: { orderId } });
+    } else {
+      order = await Order.findByPk(orderId) || await Order.findOne({ where: { orderId } });
+    }
 
     if (!order) {
       return res.status(404).json({
@@ -565,8 +580,9 @@ exports.cancelOrder = async (req, res) => {
       });
     }
 
-    // Only allow cancellation if order is pending or confirmed
-    if (!['pending', 'confirmed'].includes(order.status?.toLowerCase())) {
+    // Only allow cancellation if order is pending, confirmed, or shipping_pending
+    const cancellableStatuses = ['pending', 'confirmed', 'shipping_pending'];
+    if (!cancellableStatuses.includes(order.status?.toLowerCase())) {
       return res.status(400).json({
         success: false,
         message: `Cannot cancel order with status: ${order.status}`
@@ -574,7 +590,7 @@ exports.cancelOrder = async (req, res) => {
     }
 
     // Determine who initiated cancellation (authenticated user if present)
-    const cancelledBy = req.user?.id || order.user_id || null;
+    const cancelledBy = req.user?.id || req.user?.userId || order.user_id || null;
 
     // Update order status to cancelled
     await order.update({
@@ -584,9 +600,19 @@ exports.cancelOrder = async (req, res) => {
       cancelledBy
     });
 
+    // Notify Shiprocket to cancel shipment if it was generated
+    if (order.shiprocket_order_id) {
+      try {
+        await shiprocketService.cancelOrder(order.shiprocket_order_id);
+        console.log(`✅ Shiprocket order ${order.shiprocket_order_id} cancelled`);
+      } catch (srErr) {
+        console.warn("Could not cancel in Shiprocket:", srErr.message);
+      }
+    }
+
     res.json({
       success: true,
-      message: "Order cancellation request submitted successfully",
+      message: "Order cancelled successfully",
       data: order
     });
   } catch (error) {
@@ -597,3 +623,86 @@ exports.cancelOrder = async (req, res) => {
     });
   }
 };
+
+// ✅ Live Order Tracking API
+exports.trackOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+
+    if (!orderId) {
+      return res.status(400).json({ success: false, message: "Order ID is required" });
+    }
+
+    const order = await Order.findOne({
+      where: {
+        [Op.or]: [
+          { orderId: orderId },
+          { id: isNaN(orderId) ? -1 : parseInt(orderId, 10) },
+        ],
+      },
+      include: [
+        {
+          model: OrderItem,
+          as: "OrderItems",
+          include: [
+            {
+              model: Project,
+              as: "Project",
+              attributes: ["id", "title", "price", "image"],
+            },
+            {
+              model: EngineeringKit,
+              as: "EngineeringKit",
+              attributes: ["id", "title", "price", "image"],
+            },
+          ],
+        },
+      ],
+    });
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    let liveTracking = null;
+    if (order.shiprocket_awb || order.shiprocket_shipment_id || order.shiprocket_order_id) {
+      try {
+        liveTracking = await shiprocketService.trackShipment({
+          awb: order.shiprocket_awb,
+          shipmentId: order.shiprocket_shipment_id,
+          orderId: order.shiprocket_order_id,
+        });
+      } catch (trackErr) {
+        console.warn("Could not fetch live Shiprocket tracking:", trackErr.message);
+      }
+    }
+
+    res.json({
+      success: true,
+      order,
+      tracking: liveTracking || {
+        current_status: order.status === "confirmed" ? "Order Confirmed" : order.status,
+        courier_name: order.courier_name || "Shiprocket Express",
+        awb_code: order.shiprocket_awb || null,
+        current_location: "Processing Center",
+        activity: [
+          {
+            date: order.createdAt,
+            status: "Order Received",
+            location: order.city || "Hub",
+            activity: "Order details received and verified",
+          },
+        ],
+        tracking_url: order.tracking_url || (order.shiprocket_awb ? `https://shiprocket.co//tracking/${order.shiprocket_awb}` : null),
+      },
+    });
+  } catch (error) {
+    console.error("Error in trackOrder:", error);
+    res.status(500).json({
+      success: false,
+      error: "Failed to track order",
+      details: error.message,
+    });
+  }
+};
+

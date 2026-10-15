@@ -75,12 +75,38 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: true,
     },
-    // ✅ Shiprocket Shipping API order ID (your existing integration)
+    // ✅ Razorpay integration fields
+    razorpay_order_id: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    razorpay_payment_id: {
+      type: DataTypes.STRING,
+      allowNull: true,
+      unique: true, // Prevents duplicate order creation for the same payment ID
+    },
+    razorpay_signature: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    // ✅ Shiprocket Shipping API order & AWB fields
     shiprocket_order_id: {
       type: DataTypes.STRING,
       allowNull: true,
     },
     shiprocket_shipment_id: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    shiprocket_awb: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    courier_name: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    tracking_url: {
       type: DataTypes.STRING,
       allowNull: true,
     },

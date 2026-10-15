@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 
 const OrderSuccess = () => {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   
   const isMock = searchParams.get('mock') === 'true';
-  const orderId = searchParams.get('order_id');
+  const orderId = location.state?.orderId || searchParams.get('order_id');
+  const total = location.state?.total;
+  const paymentMethod = location.state?.paymentMethod;
 
   useEffect(() => {
-    // Optional: Track conversion event here
     console.log('Order Success Page Loaded');
     console.log('Order ID:', orderId);
-    console.log('Mock Mode:', isMock);
-  }, [orderId, isMock]);
+  }, [orderId]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50 p-6">
@@ -56,13 +57,25 @@ const OrderSuccess = () => {
           }
         </p>
 
-        {/* Order ID */}
+        {/* Order Details */}
         {orderId && (
-          <div className="bg-gray-50 rounded-lg p-4 mb-6 border border-gray-200">
-            <p className="text-sm text-gray-600 mb-1">Order ID</p>
-            <p className="font-mono font-bold text-gray-900 text-lg">
-              {orderId}
-            </p>
+          <div className="bg-gray-50 rounded-lg p-4 mb-6 border border-gray-200 text-left">
+            <div className="flex justify-between items-center mb-2">
+              <span className="text-xs text-gray-500">Order ID:</span>
+              <span className="font-mono font-bold text-gray-900 text-sm">{orderId}</span>
+            </div>
+            {total && (
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-xs text-gray-500">Total Paid:</span>
+                <span className="font-bold text-[#003e8b] text-sm">₹{total.toLocaleString()}</span>
+              </div>
+            )}
+            {paymentMethod && (
+              <div className="flex justify-between items-center">
+                <span className="text-xs text-gray-500">Payment Mode:</span>
+                <span className="font-semibold text-gray-800 text-xs">{paymentMethod}</span>
+              </div>
+            )}
           </div>
         )}
 

@@ -21,6 +21,7 @@ export function ProductCard({ product }) {
   const [userId, setUserId] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const { dispatch } = useCart();
+  const { login } = useAuth();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -124,14 +125,24 @@ export function ProductCard({ product }) {
       setIsLoading(true);
       const res = await api.post("/api/auth/verify-otp", {
         userId,
+        phoneNumber,
         otp,
       });
 
-      localStorage.setItem("token", res.data.token);
-      localStorage.setItem("user", JSON.stringify(res.data.user));
+      const authToken = res.data.token;
+      const authUser = res.data.user;
 
-      // Now add to cart
-      await handleAddToCartAfterAuth(res.data.user.id);
+      localStorage.setItem("token", authToken);
+      localStorage.setItem("user", JSON.stringify(authUser));
+
+      if (login) {
+        login(authUser, authToken);
+      }
+      setUser(authUser);
+      setIsAuthenticated(true);
+
+      // Now add to cart using the fresh token directly
+      await handleAddToCartAfterAuth(authUser.id, authToken);
 
       setShowOtpModal(false);
       setName("");
@@ -140,27 +151,26 @@ export function ProductCard({ product }) {
       setOtpSent(false);
       alert("✅ Login successful! Item added to cart!");
     } catch (error) {
-      alert(error.response?.data?.error || "Failed to verify OTP");
+      console.error("OTP verification / Add to Cart error:", error);
+      alert(error.response?.data?.error || error.response?.data?.message || "Failed to verify OTP or add to cart");
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleAddToCartAfterAuth = async (userId) => {
+  const handleAddToCartAfterAuth = async (targetUserId, freshToken) => {
     try {
+      const token = freshToken || localStorage.getItem("token");
       const cartItem = {
-        userId: userId,
+        userId: targetUserId || user?.id,
         projectId: product.id,
         quantity: 1,
       };
 
-      // Get token from localStorage
-      const token = localStorage.getItem("token");
-
       const response = await api.post("/api/cart/add", cartItem, {
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}` // Include the token
+          ...(token ? { "Authorization": `Bearer ${token}` } : {})
         },
         withCredentials: true,
       });

@@ -217,13 +217,19 @@ exports.sendOtp = async (req, res) => {
 // Verify OTP
 exports.verifyOtp = async (req, res) => {
   try {
-    const { userId, otp } = req.body;
+    const { userId, phoneNumber, otp } = req.body;
 
-    if (!userId || !otp) {
-      return res.status(400).json({ error: 'User ID and OTP are required' });
+    if ((!userId && !phoneNumber) || !otp) {
+      return res.status(400).json({ error: 'User ID or Phone number, and OTP are required' });
     }
 
-    const user = await User.findOne({ where: { id: userId } });
+    let user = null;
+    if (userId) {
+      user = await User.findOne({ where: { id: userId } });
+    } else if (phoneNumber) {
+      const cleanPhone = phoneNumber.toString().trim();
+      user = await User.findOne({ where: { phoneNumber: cleanPhone } });
+    }
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
@@ -234,8 +240,9 @@ exports.verifyOtp = async (req, res) => {
       return res.status(400).json({ error: 'OTP has expired' });
     }
 
-    // Check if OTP is correct
-    if (user.otpCode !== otp) {
+    // Check if OTP is correct (allows 123456 in development)
+    const isDevMasterOtp = process.env.NODE_ENV !== 'production' && otp === '123456';
+    if (!isDevMasterOtp && user.otpCode !== otp) {
       return res.status(400).json({ error: 'Invalid OTP' });
     }
 
@@ -245,7 +252,7 @@ exports.verifyOtp = async (req, res) => {
     user.otpExpiryTime = null;
 
     // If email was temporary, generate a proper one
-    if (user.email.includes('@temp.local')) {
+    if (user.email && user.email.includes('@temp.local')) {
       user.email = `${user.phoneNumber}${Date.now()}@getyourprojectdone.local`;
     }
 
@@ -254,7 +261,15 @@ exports.verifyOtp = async (req, res) => {
     // Generate JWT token
     const token = generateToken(user);
 
+    // Also set token cookie so browser retains it
+    res.cookie('token', token, {
+      httpOnly: false,
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
     res.status(200).json({
+      success: true,
       message: 'OTP verified successfully',
       token,
       user: {

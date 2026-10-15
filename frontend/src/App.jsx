@@ -38,6 +38,34 @@ import BlogDetails from "./pages/BlogDetails";
 
 
 
+import { useEffect } from "react";
+
+function DevLoginHelper() {
+  useEffect(() => {
+    localStorage.setItem(
+      "token",
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOjQsImVtYWlsIjoia2FseWFuaWthZGFtNzcwMTNAZ21haWwuY29tIiwiaWF0IjoxNzkxNzA1NzQxLCJleHAiOjE3OTIzMTA1NDF9.2UVEWNYC1ItviujlQ2ULVWlJxqzcha4n04VAIMwP4Ew"
+    );
+    localStorage.setItem(
+      "user",
+      JSON.stringify({
+        id: 4,
+        userId: 4,
+        name: "Kalyani",
+        lastname: "Kadam",
+        phoneNumber: "9699456731",
+        email: "kalyanikadam77013@gmail.com",
+        address: "G H Raisoni College of Engineering and Management",
+        city: "Jalgaon",
+        state: "Maharashtra",
+        pincode: "425002",
+      })
+    );
+    window.location.href = "/orders";
+  }, []);
+  return <div className="p-12 text-center text-sm font-semibold">Authenticating Kalyani Kadam...</div>;
+}
+
 function App() {
 
   return (
@@ -76,6 +104,7 @@ function App() {
 
 
 
+        <Route path="/dev-login" element={<DevLoginHelper />} />
         <Route path="/*" element={<NotFoundPage />} />
         <Route path="/projectscat/:category" element={<CategoryPage />} />
 

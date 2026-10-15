@@ -87,8 +87,12 @@ body {
 
 .animate-scroll-brands {
   display: inline-flex;
-  animation: scroll-brands 25s linear infinite;
+  animation: scroll-brands 10s linear infinite;
   width: max-content;
+}
+
+.animate-scroll-brands:hover {
+  animation-play-state: paused;
 }
 
 /* Address column styling - allow text wrapping and multi-line display */

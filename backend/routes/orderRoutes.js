@@ -13,6 +13,8 @@ router.get("/", orderController.getAllOrders);
 router.put("/:id", orderController.updateOrderStatus);
 router.post('/create-with-shipping', orderController.createOrderWithShipping);
 router.post('/:orderId/cancel', authenticateUser, orderController.cancelOrder);
+router.get("/:orderId/track", orderController.trackOrder);
+router.get("/track/:orderId", orderController.trackOrder);
 
 
 // ✅ Fix: Add the missing tracking routes

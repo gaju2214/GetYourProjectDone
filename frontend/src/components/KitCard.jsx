@@ -47,9 +47,10 @@ export default function KitCard({ product, categorySlug }) {
   // Define navigation link
   const detailLink = `/${categorySlug}/${product.id}`;
 
-  const triggerAddToCart = async (userId) => {
+  const triggerAddToCart = async (userId, authToken) => {
     setIsAdding(true);
     try {
+      const token = authToken || localStorage.getItem("token");
       const isEngineeringKit = categorySlug === "engineering-kit";
       const cartItem = {
         userId: userId || user?.id || user?.user_id,
@@ -59,7 +60,10 @@ export default function KitCard({ product, categorySlug }) {
       };
 
       const response = await api.post("/api/cart/add", cartItem, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
       });
 
       if (response.status === 200 || response.status === 201) {
@@ -128,7 +132,7 @@ export default function KitCard({ product, categorySlug }) {
 
         // Execute pending action
         if (pendingAction === "cart") {
-          triggerAddToCart(response.data.user.id);
+          triggerAddToCart(response.data.user.id, response.data.token);
         } else if (pendingAction === "buyNow") {
           navigate("/checkout", { state: { buyNowProduct: product, quantity: 1, itemType: categorySlug === "engineering-kit" ? "engineering_kit" : "project" } });
         }

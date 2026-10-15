@@ -231,54 +231,22 @@ export default function CartPage() {
     }
   };
 
-  const handleCheckout = async () => {
-    if (!paymentMethod) {
-      setError("Please select a payment method");
-      return;
-    }
+  const handleOrderSuccess = (orderResult) => {
+    // Clear cart state
+    setCartItems([]);
+    setItemCount(0);
+    setTotal(0);
 
-    if (!profile?.id) {
-      setError("Profile information is required for checkout");
-      return;
-    }
-
-    try {
-      setError(null); // Clear any previous errors
-
-      // Create an array to store all order promises
-      const orderPromises = cartItems.map(async (item) => {
-        const orderData = {
-          orderId: `ORD-${Date.now()}-${item.id}`, // Make each order ID unique
-          user_id: profile.id,
-          mobile: profile.phoneNumber,
-          customerName: `${profile.name} ${profile.lastname || ""}`,
-          productId: item.projectId, // Use the current item's ID
-          shippingAddress: profile.address,
-          paymentMethod: paymentMethod,
-          totalAmount: (item.price || 0) * item.quantity, // Individual item total
-          quantity: item.quantity, // Individual item quantity
-        };
-
-        const response = await api.post("/api/orders", orderData);
-        return response.data;
-      });
-
-      // Wait for all orders to complete
-      const allResults = await Promise.all(orderPromises);
-      console.log("All Orders Saved:", allResults);
-
-      // Clear cart after successful orders
-      setCartItems([]);
-      setItemCount(0);
-      setTotal(0);
-
-      alert(`Successfully placed ${allResults.length} orders!`);
-      // navigate("/success");
-    } catch (error) {
-      console.error("Error placing orders:", error);
-      setError("Failed to place some orders. Please try again.");
-    }
+    const orderId = orderResult?.orderId || orderResult?.order?.orderId || "ORD-" + Date.now();
+    navigate("/order-success", {
+      state: {
+        orderId,
+        total: finalTotal,
+        paymentMethod: paymentMethod === "cod" ? "Cash on Delivery" : "Online Payment (Razorpay)",
+      },
+    });
   };
+
 
   // Show error message if exists
   if (error) {
@@ -559,9 +527,23 @@ export default function CartPage() {
                   </div>
                 </div>
 
-                <div className="pt-2 flex justify-center w-full">
+                <div className="pt-2 flex flex-col gap-2.5 w-full">
+                  <button
+                    type="button"
+                    onClick={() => navigate("/checkout")}
+                    className="w-full bg-[#003e8b] hover:bg-[#002e66] text-white font-bold py-3 px-4 rounded-lg shadow-sm transition cursor-pointer text-xs sm:text-sm text-center block"
+                  >
+                    Proceed to Checkout Page →
+                  </button>
+
+                  <div className="relative flex py-1 items-center">
+                    <div className="flex-grow border-t border-gray-200"></div>
+                    <span className="flex-shrink mx-2 text-[10px] text-gray-400 font-semibold uppercase">Or Pay Directly Below</span>
+                    <div className="flex-grow border-t border-gray-200"></div>
+                  </div>
+
                   <OrderButton
-                    onOrderComplete={handleCheckout}
+                    onOrderComplete={handleOrderSuccess}
                     finalTotal={finalTotal}
                     disabled={!paymentMethod || !profile?.id}
                     paymentMethod={paymentMethod}

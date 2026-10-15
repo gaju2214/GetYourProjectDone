@@ -113,9 +113,10 @@ export default function DiyProjectKitsDetails() {
   const reviewsCount = 10 + (Number(product.id || 0) * 7) % 150;
   const originalPrice = Math.floor(product.price * 1.3);
 
-  const triggerAddToCart = async (userId) => {
+  const triggerAddToCart = async (userId, authToken) => {
     setIsAdding(true);
     try {
+      const token = authToken || localStorage.getItem("token");
       const cartItem = {
         userId: userId || user?.id || user?.user_id,
         projectId: product.id,
@@ -124,7 +125,10 @@ export default function DiyProjectKitsDetails() {
       };
 
       const response = await api.post("/api/cart/add", cartItem, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
       });
 
       if (response.status === 200 || response.status === 201) {
@@ -186,7 +190,7 @@ export default function DiyProjectKitsDetails() {
         setOtp("");
 
         if (pendingAction === "cart") {
-          triggerAddToCart(response.data.user.id);
+          triggerAddToCart(response.data.user.id, response.data.token);
         } else if (pendingAction === "buyNow") {
           navigate("/checkout", { state: { buyNowProduct: product, quantity } });
         }
