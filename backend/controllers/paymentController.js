@@ -205,6 +205,7 @@ exports.verifyPaymentAndCreateOrder = async (req, res) => {
 
     // 6️⃣ Clear User Cart
     if (user_id || profile?.id) {
+      try {
         const clearUserId = user_id || profile?.id;
         await CartItem.destroy({
           where: { userId: clearUserId },
